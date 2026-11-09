@@ -1,5 +1,6 @@
 import { request } from '../lib/http'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, isValidElement } from 'react'
+import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import type { Components } from 'react-markdown'
@@ -22,12 +23,35 @@ const docFiles: DocFile[] = [
   { name: 'introduction', title: '📖 Guides', path: 'introduction.md', category: 'Getting Started' },
   { name: 'sdui', title: '🎨 SDUI là gì?', path: 'sdui-intro.md', category: 'Getting Started' },
   { name: 'api', title: '🔌 APIs', path: 'api.md', category: 'Development' },
-  { name: 'INTEGRATION', title: '🏗️ Architecture', path: 'INTEGRATION.md', category: 'Development' },
+  { name: 'integration-overview', title: '🧭 Tổng quan tích hợp', path: 'integration-overview.md', category: 'Tích hợp' },
+  { name: 'INTEGRATION', title: '📱 Mini App (RN)', path: 'INTEGRATION.md', category: 'Tích hợp' },
+  { name: 'native-kmm', title: '🧩 Native / KMM', path: 'native-kmm.md', category: 'Tích hợp' },
   { name: 'changelog', title: '📝 ChangeLog', category: 'References', remote: true },
+  { name: 'layout-preview-contract', title: '🔗 Preview layout (contract)', path: 'layout-preview-contract.md', category: 'References' },
+  { name: 'sync-native-widget', title: '🔄 Đồng bộ tài liệu', path: 'sync-native-widget.md', category: 'References' },
 ]
+
+const textOf = (node: ReactNode): string =>
+  Array.isArray(node) ? node.map(textOf).join('') : isValidElement(node) ? textOf((node.props as { children?: ReactNode }).children) : typeof node === 'string' || typeof node === 'number' ? String(node) : ''
+
+/** Slug giống GitHub để link mục lục dạng #1-native--native nhảy đúng heading */
+const slugify = (text: string) => text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s/g, '-')
+
+const heading = (Tag: 'h2' | 'h3' | 'h4'): Components['h2'] =>
+  function Heading({ node: _node, children, ...props }) {
+    return <Tag id={slugify(textOf(children))} {...props}>{children}</Tag>
+  }
 
 /** Khối ```sdui trong markdown được vẽ thành preview SDUI thay vì hiện JSON */
 const markdownComponents: Components = {
+  h2: heading('h2'),
+  h3: heading('h3'),
+  h4: heading('h4'),
+  // Link tương đối kiểu ../android/... trỏ vào repo nguồn, không mở được trong tool: hiện dạng code
+  a({ node: _node, href, children, ...props }) {
+    if (href?.startsWith('../')) return <code>{children}</code>
+    return <a href={href} {...props}>{children}</a>
+  },
   pre({ node, children, ...props }) {
     const code = node?.children[0]
     if (code?.type === 'element' && code.tagName === 'code' && String(code.properties.className ?? '').split(/[\s,]+/).includes('language-sdui')) {

@@ -51,8 +51,11 @@ apiClient.interceptors.response.use(response => {
   return Promise.reject(error)
 })
 
-/** Buffer the response body so the deadline covers download as well as headers. */
-export async function request(input: string, init: RequestInit = {}): Promise<Response> {
+/**
+ * Buffer the response body so the deadline covers download as well as headers.
+ * `passStatuses`: non-2xx statuses returned to the caller instead of thrown and toasted.
+ */
+export async function request(input: string, init: RequestInit = {}, options: { passStatuses?: number[] } = {}): Promise<Response> {
   const finish = beginRequest()
   try {
     for (let attempt = 0; ; attempt++) {
@@ -68,7 +71,7 @@ export async function request(input: string, init: RequestInit = {}): Promise<Re
         const buffered = new Response([204, 205, 304].includes(response.status) ? null : bytes, {
           status: response.status, statusText: response.statusText, headers: response.headers,
         })
-        if (!response.ok) {
+        if (!response.ok && !options.passStatuses?.includes(response.status)) {
           let body: unknown
           try { body = JSON.parse(new TextDecoder().decode(bytes)) } catch { /* Non-JSON error response */ }
           throw new Error(responseError(response.status, body))

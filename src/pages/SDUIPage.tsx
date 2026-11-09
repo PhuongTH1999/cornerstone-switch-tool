@@ -19,7 +19,11 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import '../styles/sdui.scss'
 import { useSearchParams } from 'react-router-dom'
 import SDUIIcon from '../components/SDUIIcon'
-import { createSDUITemplate, deleteSDUITemplate, getSDUITemplate, updateSDUITemplate, useSDUITemplates, templateKey, TEMPLATE_CHANGED_EVENT, type SavedSchema } from '../hooks/useSDUITemplates'
+import { createSDUITemplate, deleteSDUITemplate, getSDUITemplate, listSDUITemplateVersions, updateSDUITemplate, useSDUITemplates, templateKey, TEMPLATE_CHANGED_EVENT, type SavedSchema, type TemplateHistory } from '../hooks/useSDUITemplates'
+import { clearLocalVersions, recordLocalVersion, summarizeChange } from '../lib/templateHistory'
+import { diffSchemas } from '../lib/schemaDiff'
+import TemplateHistoryDialog from '../components/TemplateHistoryDialog'
+import { useAuth } from '../context/AuthContext'
 import API_BASE_URL from '../config/api'
 
 
@@ -150,6 +154,12 @@ export default function SDUIPage() {
   // rendered_json from BE shown in the preview instead of the editor JSON (null = editor JSON).
   const [renderedPreview, setRenderedPreview] = useState<unknown | null>(null)
   const [miniAppBaseUrl, setMiniAppBaseUrl] = useState(() => import.meta.env.VITE_MINIAPP_URL || DEFAULT_MINI_APP_URL)
+  const { user } = useAuth()
+  const [showHistory, setShowHistory] = useState(false)
+  // Saved versions of the open template; `templateId` drops a late answer for a template that is no longer open.
+  const [savedVersions, setSavedVersions] = useState<TemplateHistory & { templateId: string } | null>(null)
+  const loadVersions = async (id: string) => setSavedVersions({ templateId: id, ...await listSDUITemplateVersions(id) })
+  const versions = savedVersions && savedVersions.templateId === editingSchema?.id ? savedVersions : null
 
   const [copyFeedback, setCopyFeedback] = useState('')
   useEffect(() => {
@@ -237,6 +247,7 @@ export default function SDUIPage() {
     setExpandedNodes(new Set([imported.id]))
     setEditingSchema(complete)
     setSchemaName(complete.name)
+    if (complete.id) void loadVersions(complete.id)
     setBuilderJsonInput('')
     setBaseline(JSON.stringify({ name: complete.name, tree: imported }))
     setActiveTab('builder')
@@ -310,11 +321,11 @@ export default function SDUIPage() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty, activeTab])
   useEffect(() => {
-    if (!showQr) return
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowQr(false) }
+    if (!showQr && !showHistory) return
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { setShowQr(false); setShowHistory(false) } }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
-  }, [showQr])
+  }, [showQr, showHistory])
   const newSchema = () => {
     if (savingRef.current || !canReplaceDraft()) return
     resetBuilderRoot(structuredClone(initialBuilderTree)); setSchemaName('Untitled schema')
@@ -329,10 +340,18 @@ export default function SDUIPage() {
     const renderedJson = JSON.parse(builderSchema)
     try {
       const id = !asCopy ? editingSchema?.id : undefined
+      const summary = id && baseline
+        ? summarizeChange(JSON.parse(baseline), { name, tree: builderRoot })
+        : (asCopy && editingSchema ? `Copy of “${editingSchema.name}” · ` : '') + summarizeChange(null, { name, tree: builderRoot })
+      const note = { summary, author: user?.email || user?.username }
       const item = id
-        ? await updateSDUITemplate(id, name, renderedJson)
-        : await createSDUITemplate(name, renderedJson)
+        ? await updateSDUITemplate(id, name, renderedJson, note)
+        : await createSDUITemplate(name, renderedJson, note)
       if (!item.id) throw new Error('The API did not return a template ID.')
+      // Against the JSON last loaded from / saved to the server; a new template or a copy has nothing to compare.
+      const changes = id && editingSchema?.tree !== undefined ? diffSchemas(editingSchema.tree, renderedJson) : undefined
+      recordLocalVersion(item.id, { ...note, name, savedAt: Date.now(), changes })
+      void loadVersions(item.id)
       item.tree = renderedJson
       item.ts = item.ts || Date.now()
       const next = [item, ...savedSchemas.filter(row => asCopy || !editingSchema || (editingSchema.id ? row.id !== editingSchema.id : row !== editingSchema))]
@@ -348,6 +367,7 @@ export default function SDUIPage() {
     savingRef.current = true; setSaving(true); setStatus(`Deleting ${saved.name}…`)
     try {
       await deleteSDUITemplate(saved.id)
+      clearLocalVersions(saved.id)
       setSavedSchemas(current => current.filter(item => item.id !== saved.id))
       if (editingSchema?.id === saved.id) {
         setEditingSchema(null); setBaseline(''); setSchemaName('Untitled schema')
@@ -448,6 +468,7 @@ export default function SDUIPage() {
             <button className="sdui-quiet" disabled={!history.past.length} title="Undo (Ctrl/⌘ Z)" onClick={() => stepHistory('undo')}>↶ Undo</button>
             <button className="sdui-quiet" disabled={!history.future.length} title="Redo (Shift Ctrl/⌘ Z)" onClick={() => stepHistory('redo')}>↷ Redo</button>
           </div>
+          <button className="sdui-quiet" disabled={!editingSchema?.id} title={editingSchema?.id ? 'Saved versions of this template' : 'Save the template first'} onClick={() => { setShowHistory(true); if (editingSchema?.id) void loadVersions(editingSchema.id) }}>History{versions?.versions.length ? ` (${versions.versions.length})` : ''}</button>
           <button className="sdui-quiet" disabled={saving || !schemaName.trim() || cloudStatus === 'loading'} onClick={() => saveSchema(true)}>Save as copy</button>
           <button className="sdui-primary" disabled={saving || !schemaName.trim() || !dirty || cloudStatus === 'loading'} onClick={() => saveSchema()}>{saving ? 'Saving…' : editingSchema ? 'Save changes' : 'Save schema'}</button>
         </section>
@@ -483,6 +504,7 @@ export default function SDUIPage() {
         </fieldset>
       </>}
       {showQr && <div className="sdui-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setShowQr(false) }}><section className="sdui-qr-modal" role="dialog" aria-modal="true" aria-labelledby="sdui-qr-title"><button className="sdui-modal-close" aria-label="Close QR dialog" onClick={() => setShowQr(false)}>×</button><div><span className="sdui-kicker">Mini App preview</span><h2 id="sdui-qr-title">{schemaName}</h2><p>Scan to open the Mini App with this template ID.</p></div><label className="sdui-label">Mini App URL / deep link<input value={miniAppBaseUrl} onChange={event => { setMiniAppBaseUrl(event.target.value); setQrDataUrl('') }} placeholder="momo://action=marketing&refId=..." /></label><p>Tool sẽ thêm <code>templateId={editingSchema?.id}</code>. Nếu Mini App dùng params JSON, đặt <code>{'{templateId}'}</code> trong URL cấu hình.</p><div className="sdui-qr-image">{qrDataUrl && <img src={qrDataUrl} alt={`QR code for ${schemaName}`} />}</div>{copyFeedback && <p role="status">{copyFeedback}</p>}<code className="sdui-qr-url">{miniAppUrl || 'Nhập URL rồi chọn Generate QR'}</code><small className="sdui-muted">Template JSON API: {templateJsonUrl}</small><div className="sdui-qr-actions"><button className="sdui-quiet" disabled={!miniAppUrl} onClick={() => void copy(miniAppUrl, 'Mini App URL copied')}>Copy URL</button><button className="sdui-quiet" disabled={!miniAppBaseUrl.trim() || qrGenerating} onClick={() => void generateQr()}>{qrGenerating ? 'Generating…' : 'Generate QR'}</button><button className="sdui-primary" disabled={!qrDataUrl} onClick={downloadQr}>Download PNG</button></div></section></div>}
+      {showHistory && editingSchema?.id && <TemplateHistoryDialog templateId={editingSchema.id} title={schemaName} history={versions} onClose={() => setShowHistory(false)} />}
     </main>
   )
 }

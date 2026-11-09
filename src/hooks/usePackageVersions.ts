@@ -2,21 +2,11 @@ import { notifyRequestError } from '../lib/requestFeedback'
 import { request } from '../lib/http'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CHANGELOG_PACKAGE, REGISTRY_API_URL } from '../config/api'
+import type { ChangelogPackage } from '../config/api'
+import { PACKAGE_NOT_FOUND_STATUS, parseVersionsResponse } from '../lib/packageVersions'
+import type { PackageVersion, VersionsResponse } from '../lib/packageVersions'
 
-export interface PackageVersion {
-  version: string
-  release_date: string
-  changelog: string
-  created_at: string
-}
-
-interface VersionsResponse {
-  success: boolean
-  package_name: string
-  total_versions: number
-  versions: PackageVersion[]
-  message?: string
-}
+export type { PackageVersion }
 
 /** Mới nhất lên đầu: theo release_date, tie-break bằng so sánh version numeric-aware */
 const compareVersions = (a: PackageVersion, b: PackageVersion) => {
@@ -26,26 +16,20 @@ const compareVersions = (a: PackageVersion, b: PackageVersion) => {
 }
 
 /** Lấy danh sách version + changelog của package từ registry API */
-export function usePackageVersions() {
+export function usePackageVersions(pkg: Pick<ChangelogPackage, 'scope' | 'name'> = CHANGELOG_PACKAGE) {
   const [data, setData] = useState<VersionsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  const { scope, name } = CHANGELOG_PACKAGE
+  const { scope, name } = pkg
 
   const reload = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const response = await request(`${REGISTRY_API_URL}/packages/${scope}/${name}/versions`)
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-      const json: VersionsResponse = await response.json()
-      if (!json.success) {
-        throw new Error(json.message || 'API trả về success = false')
-      }
-      setData(json)
+      const response = await request(`${REGISTRY_API_URL}/packages/${scope}/${name}/versions`, {}, { passStatuses: [PACKAGE_NOT_FOUND_STATUS] })
+      const body = await response.json().catch(() => null)
+      setData(parseVersionsResponse(response.status, body, `@${scope}/${name}`))
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Không tải được dữ liệu version'
       setError(message)

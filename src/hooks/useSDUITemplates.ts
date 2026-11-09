@@ -1,5 +1,6 @@
 import { notifyRequestError } from '../lib/requestFeedback'
-import { request } from '../lib/http'
+import { request, REQUEST_TIMEOUT_MS } from '../lib/http'
+import { loadLocalVersions, mergeVersions, type TemplateVersion } from '../lib/templateHistory'
 import { useCallback, useEffect, useState } from 'react'
 import API_BASE_URL from '../config/api'
 
@@ -72,20 +73,70 @@ export async function getSDUITemplate(id: string): Promise<SavedSchema> {
   return { ...template, id: template.id || id, tree: schemaJson(rawJson) }
 }
 
-export async function createSDUITemplate(name: string, tree: unknown): Promise<SavedSchema> {
-  const payload = { name, schema: tree }
+/** Shown in the version history. `author` is self-reported: the templates API has no auth. */
+export interface SaveNote { summary: string; author?: string }
+// Set by the versions call: `change_summary` / `author` are only sent once the server is known to keep history,
+// so an older server, which rejects any field but name and schema, never sees them.
+let serverKeepsHistory = false
+const withNote = (payload: object, note?: SaveNote) => note && serverKeepsHistory ? { ...payload, change_summary: note.summary, ...(note.author ? { author: note.author } : {}) } : payload
+
+export async function createSDUITemplate(name: string, tree: unknown, note?: SaveNote): Promise<SavedSchema> {
+  const payload = withNote({ name, schema: tree }, note)
   const template = normalizeTemplate(await readResponse(await request(TEMPLATES_URL, { method: 'POST', headers: requestHeaders(true), body: JSON.stringify(payload) })))
   return { ...template, name: template.name || name, tree: template.tree ?? tree }
 }
 
-export async function updateSDUITemplate(id: string, name: string, tree: unknown): Promise<SavedSchema> {
-  const payload = { name, schema: tree }
+export async function updateSDUITemplate(id: string, name: string, tree: unknown, note?: SaveNote): Promise<SavedSchema> {
+  const payload = withNote({ name, schema: tree }, note)
   const template = normalizeTemplate(await readResponse(await request(`${TEMPLATES_URL}/${encodeURIComponent(id)}`, { method: 'PUT', headers: requestHeaders(true), body: JSON.stringify(payload) })))
   return { ...template, id: template.id || id, name: template.name || name, tree: template.tree ?? tree }
 }
 
 export async function deleteSDUITemplate(id: string) {
   await readResponse(await request(`${TEMPLATES_URL}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: requestHeaders() }))
+}
+
+function normalizeVersion(value: any): TemplateVersion {
+  const author = value.created_by ?? value.createdBy
+  const date = value.created_at ?? value.createdAt
+  return {
+    version: value.version == null ? undefined : Number(value.version),
+    name: value.name ?? '',
+    summary: value.change_summary ?? value.changeSummary ?? value.summary ?? '',
+    savedAt: date ? new Date(date).getTime() : 0,
+    author: typeof author === 'string' ? author : author?.email || author?.username || undefined,
+    origin: 'server',
+  }
+}
+
+export interface TemplateHistory {
+  versions: TemplateVersion[]
+  /** `server`: from the API; `local`: the API has no history yet; `offline`: the API failed, `error` says why. */
+  source: 'server' | 'local' | 'offline'
+  error?: string
+}
+
+/** Saved versions, newest first. Plain fetch, not `request`: a missing endpoint is expected and must not toast. */
+export async function listSDUITemplateVersions(id: string): Promise<TemplateHistory> {
+  const local = loadLocalVersions(id)
+  try {
+    const response = await fetch(`${TEMPLATES_URL}/${encodeURIComponent(id)}/versions`, { headers: requestHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    if ([404, 405, 501].includes(response.status)) return { versions: local, source: 'local' }
+    const value = unwrapPayload(await readResponse(response))
+    const rows = Array.isArray(value) ? value : value?.items ?? value?.versions ?? []
+    if (!Array.isArray(rows)) throw new Error('Version list response is invalid')
+    serverKeepsHistory = true
+    return { versions: mergeVersions(rows.map(normalizeVersion), local), source: 'server' }
+  } catch (reason) {
+    return { versions: local, source: 'offline', error: reason instanceof Error ? reason.message : 'Could not load history' }
+  }
+}
+
+/** The SDUI JSON saved in one server version. */
+export async function getSDUITemplateVersionSchema(id: string, version: number): Promise<unknown> {
+  const payload = await readResponse(await request(`${TEMPLATES_URL}/${encodeURIComponent(id)}/versions/${version}`, { headers: requestHeaders() }))
+  const value = payload?.version ?? unwrapPayload(payload)
+  return value?.schema
 }
 
 export function useSDUITemplates() {

@@ -12,10 +12,19 @@ const API_BASE_URL = import.meta.env.DEV
 export const REGISTRY_API_URL =
   import.meta.env.VITE_REGISTRY_API_URL || API_BASE_URL
 
-/** Package mặc định hiển thị ở tab ChangeLog */
-export const CHANGELOG_PACKAGE = {
-  scope: 'momo-platform',
-  name: 'cornerstone-native',
+export interface ChangelogPackage {
+  scope: string
+  name: string
+  /** Nhãn hiển thị ở bộ chuyển package của tab ChangeLog */
+  label: string
 }
+
+/** Các package có changelog ở tab ChangeLog; phần tử đầu là mặc định */
+export const CHANGELOG_PACKAGES: ChangelogPackage[] = [
+  { scope: 'momo-platform', name: 'cornerstone-native', label: 'Mini App (cornerstone-native)' },
+  { scope: 'momo-platform', name: 'native-widget', label: 'Native / KMM (native-widget)' },
+]
+
+export const CHANGELOG_PACKAGE = CHANGELOG_PACKAGES[0]
 
 export default API_BASE_URL

@@ -118,15 +118,18 @@ Xem `SETUP_GUIDE.md` để biết cách cấu hình và build frontend.
 ## Các tài liệu khác
 
 - 🧱 **[SDUI là gì?](/docs?doc=sdui)** — Giải thích SDUI và quy trình tạo giao diện
-- 🔌 **[Integration Guide](/?#/integrate)** — Hướng dẫn tích hợp vào Mini Apps
-- 📡 **[API Reference](/?#/api)** — Tham chiếu API endpoints
-- 🎨 **[SDUI Schema](/?#/sdui)** — Đặc tả cấu trúc dữ liệu SDUI
-- 🗓️ **[Changelog](/?#/changelog)** — Lịch sử version
+- 🧭 **[Tổng quan tích hợp](/docs?doc=integration-overview)** — Chọn hướng tích hợp: Mini App (RN) hay Native/KMM
+- 📱 **[Mini App (RN)](/docs?doc=INTEGRATION)** — Tích hợp `CornerStoneWidget` trong Mini App
+- 🧩 **[Native / KMM](/docs?doc=native-kmm)** — Tích hợp `CornerStoneModule` / `CornerStoneProviders.providerCornerStoneView`
+- 🔄 **[Đồng bộ tài liệu](/docs?doc=sync-native-widget)** — Cách tài liệu native-widget được đồng bộ vào tool
+- 📡 **[API Reference](/docs?doc=api)** — Tham chiếu API endpoints
+- 🎨 **[SDUI Schema](/sdui)** — Đặc tả cấu trúc dữ liệu SDUI
+- 🗓️ **[Changelog](/docs?doc=changelog)** — Lịch sử version
 
 ---
 
 ## Kế tiếp?
 
 - ✅ Đã hiểu Cornerstone là gì
-- 🔧 [Xem tài liệu Integration](/?#/integrate)
-- 🚀 [Bắt đầu setup](/?#/changelog)
+- 🔧 [Xem tài liệu Integration](/docs?doc=integration-overview)
+- 🚀 [Bắt đầu setup](/docs?doc=changelog)

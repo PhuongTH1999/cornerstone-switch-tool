@@ -9,6 +9,7 @@ import ProfilePage from './pages/ProfilePage'
 import AdminPanel from './pages/AdminPanel'
 import SDUIPage from './pages/SDUIPage'
 import ToolsPage from './pages/ToolsPage'
+import DevToolsPage from './pages/DevToolsPage'
 import ProtectedRoute from './components/ProtectedRoute'
 import Layout from './components/Layout'
 
@@ -33,6 +34,7 @@ function AppContent() {
       <Route path="/dashboard" element={<ProtectedRoute><Layout><DashboardPage /></Layout></ProtectedRoute>} />
       <Route path="/docs" element={<ProtectedRoute><Layout><DocsPage /></Layout></ProtectedRoute>} />
       <Route path="/sdui" element={<ProtectedRoute><Layout><SDUIPage /></Layout></ProtectedRoute>} />
+      <Route path="/dev-tools" element={<ProtectedRoute><Layout><DevToolsPage /></Layout></ProtectedRoute>} />
       <Route path="/tools" element={<ProtectedRoute><Layout><ToolsPage /></Layout></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
       <Route path="/admin" element={<ProtectedRoute><Layout><AdminPanel /></Layout></ProtectedRoute>} />

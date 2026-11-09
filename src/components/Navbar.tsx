@@ -11,6 +11,7 @@ const ICONS = {
   dashboard: <><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></>,
   sdui: <><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M3 9h18M9 21V9" /></>,
   docs: <><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2.5Z" /><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H19" /></>,
+  devtools: <><path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 5l-4 14" /></>,
   moon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
   profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
@@ -66,6 +67,7 @@ export default function Navbar() {
         <NavLink to="/sdui" className={navClass}><Icon name="sdui" /> SDUI</NavLink>
         {/* <Link to="/tools" className="navbar-item">🛠️ Flow Tools</Link> */}
         <NavLink to="/docs" className={navClass}><Icon name="docs" /> Docs</NavLink>
+        <NavLink to="/dev-tools" className={navClass}><Icon name="devtools" /> Dev Tools</NavLink>
       </div>
 
       {/* Center: Spacer */}

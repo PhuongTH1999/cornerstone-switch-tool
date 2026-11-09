@@ -29,3 +29,13 @@ test('rejects missing configuration', () => {
   assert.throws(() => buildMiniAppUrl('', 'abc'), /Chưa cấu hình/)
   assert.throws(() => buildMiniAppUrl('not-a-url', 'abc'), /URL đầy đủ/)
 })
+
+test('snapshotId param for layout preview: only the id goes into the link', () => {
+  assert.equal(
+    buildMiniAppUrl(DEFAULT_MINI_APP_URL, '0b9f6f0e-1d2c-4a8e-9f10-aaaaaaaaaaaa', 'snapshotId'),
+    'momo://action=marketing&refId=cornerstone_sdui&featureCode=cornerstone_sdui&params=%7B%22snapshotId%22%3A%220b9f6f0e-1d2c-4a8e-9f10-aaaaaaaaaaaa%22%7D',
+  )
+  assert.equal(buildMiniAppUrl('momo://preview', 'abc', 'snapshotId'), 'momo://preview?snapshotId=abc')
+  assert.equal(buildMiniAppUrl('momo://preview?id={snapshotId}', 'a b', 'snapshotId'), 'momo://preview?id=a%20b')
+  assert.throws(() => buildMiniAppUrl('momo://x', '', 'snapshotId'), /Thiếu snapshotId/)
+})

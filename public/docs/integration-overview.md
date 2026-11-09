@@ -1,0 +1,41 @@
+# 🧭 Tổng quan tích hợp Cornerstone Native
+
+Cornerstone Native (CNS) render nội dung do server điều khiển bằng **Compose (Android)** và **SwiftUI (iOS)**. Mỗi loại ứng dụng gọi vào CNS bằng một API riêng:
+
+```text
+ Mini App (React Native)  ──  CornerStoneWidget
+                                  @momo-platform/cornerstone-native      ──┐
+ App native               ──  CornerStoneModule                            ├──▶  CNS native view
+                                  @momo-platform/native-widget           ──┤     (cùng nội dung, cùng blockId)
+ Module KMM               ──  CornerStoneProviders.providerCornerStoneView ┘
+                                  @momo-platform/native-widget
+```
+
+| Bạn đang viết | Gọi | Package | Đọc |
+|---------------|-----|---------|-----|
+| **Mini App** (React Native) | `CornerStoneWidget` | `@momo-platform/cornerstone-native` | [📱 Mini App (RN)](/docs?doc=INTEGRATION) |
+| **App native** (Android Compose / iOS SwiftUI) | `CornerStoneModule` | `@momo-platform/native-widget` | [🧩 Native / KMM](/docs?doc=native-kmm) |
+| **Module KMM** (Kotlin Multiplatform) | `CornerStoneProviders.providerCornerStoneView` | `@momo-platform/native-widget` | [🧩 Native / KMM](/docs?doc=native-kmm) |
+
+Cùng `refId` + `blockId` cho ra cùng nội dung ở mọi hướng tích hợp.
+
+## Chọn hướng nào?
+
+1. Code của bạn là **Mini App chạy trong MoMo**? → **Mini App (RN)**.
+2. Code của bạn là **màn hình native** trong app (Home, Tab Me…)? → **Native / KMM**, phần Native → Native.
+3. Code của bạn là **module KMM** nhúng vào app? → **Native / KMM**, phần KMM.
+
+Mỗi trang cho biết cách tích hợp, tham số bắt buộc và tùy chọn, và ý nghĩa từng tham số.
+
+## Khái niệm chung
+
+| Thuật ngữ | Ý nghĩa |
+|-----------|---------|
+| `refId` | Reference ID của CNS, định danh nơi hiển thị (vd. một màn hình). |
+| `blockId` | Chọn một block trong dữ liệu của `refId`. Không khớp thì không có nội dung. |
+| `type` | Dạng UI (banner, widget, floating icon…). |
+| SDUI | Server-driven UI: giao diện mô tả bằng JSON. Xem [🎨 SDUI là gì?](/docs?doc=sdui). |
+
+## Theo dõi thay đổi
+
+Tab **ChangeLog** có hai package: *Mini App (cornerstone-native)* và *Native / KMM (native-widget)*.

@@ -13,6 +13,7 @@
     "start": "python3 -m http.server 8085",
     "tunnel": "ssh -o StrictHostKeyChecking=no -R 80:localhost:8085 serveo.net",
     "deploy": "npx vercel --prod",
+    "sync:native-widget": "tsx scripts/sync-native-widget.ts",
     "test": "tsx --test tests/*.test.ts tests/sdui-preview/*.test.ts"
   },
   "dependencies": {
@@ -24,7 +25,8 @@
     "react-dom": "^18.2.0",
     "react-markdown": "^10.1.0",
     "react-router-dom": "^6.20.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "vanilla-jsoneditor": "3.13.0"
   },
   "devDependencies": {
     "@figma/plugin-typings": "*",

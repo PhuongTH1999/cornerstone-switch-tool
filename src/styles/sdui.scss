@@ -521,3 +521,24 @@
 .layer-row:hover .layer-meta, .layer-row.selected .layer-meta { display: none; }
 .schema-summary { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .schema-summary span { padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); font-size: 11px; }
+.sdui-history-modal { width: min(560px, 100%); max-height: calc(100vh - 40px); grid-template-rows: auto minmax(0, 1fr); }
+.sdui-history-list { display: grid; gap: 8px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.sdui-history-list li { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); font-size: 13px; }
+.sdui-history-list small { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.sdui-history-row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.sdui-history-row time { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.sdui-history-current { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); font-size: 11px; font-weight: 600; }
+.sdui-history-list details > summary { display: grid; gap: 4px; cursor: pointer; list-style: none; }
+.sdui-history-list details > summary::-webkit-details-marker { display: none; }
+.sdui-history-list details > summary > small::after { margin-left: 8px; color: var(--primary); content: 'Show changes ▾'; }
+.sdui-history-list details[open] > summary > small::after { content: 'Hide changes ▴'; }
+.sdui-history-note { margin: 10px 0 0 !important; }
+.sdui-history-changes { display: grid; gap: 6px; margin: 10px 0 0; padding: 10px 0 0; border-top: 1px solid var(--border); list-style: none; font-size: 12px; line-height: 1.5; }
+.sdui-history-changes li { overflow-wrap: anywhere; }
+.sdui-history-changes li::before { display: inline-block; width: 14px; font-weight: 700; content: '~'; color: var(--text-muted); }
+.sdui-history-changes li.is-added::before { content: '+'; color: var(--success); }
+.sdui-history-changes li.is-removed::before { content: '−'; color: var(--danger); }
+.sdui-history-changes code { padding: 0 4px; border-radius: 4px; background: var(--surface); font: 11px var(--font-code); }
+.sdui-history-changes del, .sdui-history-changes ins { padding: 0 3px; border-radius: 3px; font: 11px var(--font-code); text-decoration: none; }
+.sdui-history-changes del { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.sdui-history-changes ins { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }

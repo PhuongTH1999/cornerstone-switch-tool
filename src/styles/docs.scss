@@ -292,6 +292,36 @@
   margin: 0 auto;
 }
 
+.changelog-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.changelog-tab {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+
+  &:hover {
+    color: var(--primary-text);
+    border-color: var(--primary);
+  }
+
+  &.active {
+    color: var(--primary-text);
+    background-color: var(--primary-soft);
+    border-color: var(--primary);
+  }
+}
+
 .changelog-toolbar {
   display: flex;
   align-items: center;
