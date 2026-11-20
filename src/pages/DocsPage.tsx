@@ -1,11 +1,10 @@
 import { request } from '../lib/http'
-import { useState, useEffect, isValidElement } from 'react'
+import { Suspense, lazy, useState, useEffect, isValidElement } from 'react'
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import ChangelogView from '../components/ChangelogView'
 import SDUIDocExample from '../components/SDUIDocExample'
 import '../styles/docs.scss'
 import '../styles/sdui.scss'
@@ -18,6 +17,9 @@ interface DocFile {
   /** Tab lấy dữ liệu từ API thay vì file markdown tĩnh */
   remote?: boolean
 }
+
+/** Tab ChangeLog kèm bộ tô màu code chỉ tải khi mở tab */
+const ChangelogView = lazy(() => import('../components/ChangelogView'))
 
 const docFiles: DocFile[] = [
   { name: 'introduction', title: '📖 Guides', path: 'introduction.md', category: 'Getting Started' },
@@ -72,10 +74,10 @@ export default function DocsPage() {
     const loadDoc = async () => {
       const doc = docFiles.find(d => d.name === selectedDoc)
       if (doc?.remote) {
-        // Nội dung do component riêng tự fetch từ API
+        // Nội dung do component riêng tự fetch từ API; giữ param riêng của tab (vd. ChangeLog: pkg, version) khi mở bằng link
         setContent('')
         setLoading(false)
-        setSearchParams({ doc: selectedDoc })
+        if (searchParams.get('doc') !== selectedDoc) setSearchParams({ doc: selectedDoc })
         return
       }
 
@@ -125,6 +127,8 @@ export default function DocsPage() {
                       key={doc.name}
                       className={`docs-link ${selectedDoc === doc.name ? 'active' : ''}`}
                       onClick={() => {
+                        // Bấm lại tab đang mở (vd. đang xem chi tiết một version) thì về trang đầu của tab
+                        if (doc.remote && doc.name === selectedDoc) setSearchParams({ doc: doc.name })
                         setSelectedDoc(doc.name)
                         setSidebarOpen(false)
                       }}
@@ -148,7 +152,9 @@ export default function DocsPage() {
 
           <div className="docs-content">
             {currentDoc?.remote ? (
-              <ChangelogView />
+              <Suspense fallback={<div className="docs-loading">Đang tải changelog...</div>}>
+                <ChangelogView />
+              </Suspense>
             ) : loading ? (
               <div className="docs-loading">Loading...</div>
             ) : (

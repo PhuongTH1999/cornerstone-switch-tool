@@ -138,7 +138,7 @@ export default function IntroductionPage() {
               <div className="feature-box" onClick={() => handleFeatureClick('changelog')} style={{ cursor: 'pointer' }}>
                 <div className="feature-number">05</div>
                 <h3>📖 Documentation</h3>
-                <p>Lịch sử version, changelog chi tiết, hướng dẫn, và tất cả tài liệu cần thiết.</p>
+                <p>Lịch sử version kèm release notes (thay đổi gì, service cần làm gì để nâng cấp), hướng dẫn, và tất cả tài liệu cần thiết.</p>
               </div>
             </div>
           </div>

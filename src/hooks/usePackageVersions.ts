@@ -3,8 +3,8 @@ import { request } from '../lib/http'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CHANGELOG_PACKAGE, REGISTRY_API_URL } from '../config/api'
 import type { ChangelogPackage } from '../config/api'
-import { PACKAGE_NOT_FOUND_STATUS, parseVersionsResponse } from '../lib/packageVersions'
-import type { PackageVersion, VersionsResponse } from '../lib/packageVersions'
+import { PACKAGE_NOT_FOUND_STATUS, parsePatchResponse, parseVersionsResponse, replaceVersion, versionNotesUrl } from '../lib/packageVersions'
+import type { PackageVersion, ReleaseNotesPatch, VersionsResponse } from '../lib/packageVersions'
 
 export type { PackageVersion }
 
@@ -44,6 +44,18 @@ export function usePackageVersions(pkg: Pick<ChangelogPackage, 'scope' | 'name'>
     reload()
   }, [reload])
 
+  /** PATCH release notes của một version rồi thay đúng dòng đó trong danh sách, không tải lại cả trang */
+  const saveNotes = useCallback(async (version: string, patch: ReleaseNotesPatch) => {
+    const response = await request(versionNotesUrl(REGISTRY_API_URL, scope, name, version), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+    const updated = parsePatchResponse(response.status, await response.json().catch(() => null))
+    setData(current => current ? { ...current, versions: replaceVersion(current.versions, updated) } : current)
+    return updated
+  }, [scope, name])
+
   const versions = useMemo(
     () => (data ? [...data.versions].sort(compareVersions) : []),
     [data]
@@ -57,5 +69,6 @@ export function usePackageVersions(pkg: Pick<ChangelogPackage, 'scope' | 'name'>
     loading,
     error,
     reload,
+    saveNotes,
   }
 }

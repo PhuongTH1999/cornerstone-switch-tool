@@ -124,7 +124,7 @@ Xem `SETUP_GUIDE.md` để biết cách cấu hình và build frontend.
 - 🔄 **[Đồng bộ tài liệu](/docs?doc=sync-native-widget)** — Cách tài liệu native-widget được đồng bộ vào tool
 - 📡 **[API Reference](/docs?doc=api)** — Tham chiếu API endpoints
 - 🎨 **[SDUI Schema](/sdui)** — Đặc tả cấu trúc dữ liệu SDUI
-- 🗓️ **[Changelog](/docs?doc=changelog)** — Lịch sử version
+- 🗓️ **[Changelog](/docs?doc=changelog)** — Lịch sử version: mỗi version là feature hay hotfix, thay đổi gì, service cần làm gì để nâng cấp
 
 ---
 
