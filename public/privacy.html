@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chính sách quyền riêng tư · App Hub</title>
+  <meta name="description" content="App Hub lấy dữ liệu gì từ tài khoản Google, dùng để làm gì và lưu ở đâu.">
+  <!-- Static on purpose: public, no login, readable without JavaScript (linked from the Google OAuth consent screen). -->
+  <style>
+    :root { color-scheme: light dark; --bg: #f5f5f6; --surface: #fff; --text: #17171a; --muted: #5c5c66; --border: #e4e4e7; --primary: #a50064; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #111113; --surface: #1a1a1e; --text: #f2f2f3; --muted: #a1a1aa; --border: rgba(255,255,255,.09); --primary: #f28dbf; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 48px 20px 64px; }
+    article { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: clamp(20px, 5vw, 40px); }
+    h1 { margin: 0 0 4px; font-size: 30px; line-height: 1.2; }
+    h2 { margin: 32px 0 8px; font-size: 19px; }
+    p, li { max-width: 68ch; }
+    ul { padding-left: 20px; }
+    .muted { color: var(--muted); font-size: 14px; }
+    a { color: var(--primary); }
+    hr { border: 0; border-top: 1px solid var(--border); margin: 40px 0 24px; }
+  </style>
+</head>
+<body>
+<main>
+  <article>
+    <h1>Chính sách quyền riêng tư</h1>
+    <p class="muted">App Hub · công cụ nội bộ của App Team MoMo · Cập nhật 09/12/2026</p>
+
+    <h2>Dữ liệu chúng tôi lấy</h2>
+    <p>Khi bạn đăng nhập bằng Google, App Hub chỉ nhận từ Google:</p>
+    <ul>
+      <li>Địa chỉ email</li>
+      <li>Tên hiển thị</li>
+      <li>Ảnh đại diện</li>
+    </ul>
+    <p>App Hub không đọc Gmail, Drive, danh bạ hay bất kỳ dữ liệu Google nào khác.</p>
+
+    <h2>Dùng để làm gì</h2>
+    <ul>
+      <li>Nhận diện bạn khi đăng nhập.</li>
+      <li>Kiểm tra bạn được dùng mảng và công cụ nào.</li>
+      <li>Ghi nhật ký thay đổi quyền (ai cấp quyền gì, lúc nào).</li>
+    </ul>
+
+    <h2>Lưu ở đâu, ai xem được</h2>
+    <p>Dữ liệu lưu trong cơ sở dữ liệu Supabase của App Team. Chỉ máy chủ của App Hub đọc được. Owner và admin của App Hub xem được danh sách thành viên và quyền. Người quản lý một mảng chỉ xem được thành viên của mảng đó. Chúng tôi không bán và không chia sẻ dữ liệu này cho bên thứ ba.</p>
+
+    <h2>Xoá dữ liệu</h2>
+    <p>Khi bạn bị gỡ khỏi App Hub, thông tin thành viên và quyền của bạn bị xoá. Nhật ký thay đổi quyền vẫn giữ email của bạn để đối chiếu. Muốn xoá dữ liệu hoặc hỏi thêm, liên hệ owner: <a href="mailto:phuong.tran18@mservice.com.vn">phuong.tran18@mservice.com.vn</a>.</p>
+
+    <hr>
+
+    <h1 lang="en">Privacy policy</h1>
+    <div lang="en">
+      <p>When you sign in with Google, App Hub receives only your email address, display name and profile picture. It does not access Gmail, Drive, contacts or any other Google data.</p>
+      <p>This data is used to identify you, to check which modules and tools you may use, and to keep an audit log of permission changes. It is stored in the App Team's Supabase database, readable only by the App Hub server and visible to App Hub owners and admins (a module manager sees only that module's members). It is not sold or shared with third parties.</p>
+      <p>When you are removed from App Hub, your member record and permissions are deleted; the permission audit log keeps your email for reference. For deletion requests or questions, contact the owner at <a href="mailto:phuong.tran18@mservice.com.vn">phuong.tran18@mservice.com.vn</a>.</p>
+    </div>
+  </article>
+</main>
+</body>
+</html>
