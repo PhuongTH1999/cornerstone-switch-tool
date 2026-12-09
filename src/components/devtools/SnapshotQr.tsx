@@ -69,41 +69,54 @@ export default function SnapshotQr({ text, refId, blockId, platform, env, appVer
   }
 
   return (
-    <details className="dev-live">
-      <summary>Tạo QR preview</summary>
-      <p className="dev-muted">
-        Gửi layout (đã bóc <code>data</code> và che session, userID, agent_id, phone) lên server, lưu 24 giờ. QR và link chỉ chứa <code>snapshotId</code>, không chứa layout hay dữ liệu người dùng.
-      </p>
-      <div className="dev-grid">
-        <label className="dev-field">
-          <span>env</span>
-          <select value={env} onChange={e => onMetaChange({ env: e.target.value as SnapshotMeta['env'] })}>{SNAPSHOT_ENVS.map(v => <option key={v} value={v}>{v}</option>)}</select>
-        </label>
-        <label className="dev-field">
-          <span>appVersion</span>
-          <input value={appVersion} onChange={e => onMetaChange({ appVersion: e.target.value })} spellCheck={false} autoComplete="off" />
-        </label>
-      </div>
-      <label className="dev-field">
-        <span>Link mini app preview (PLACEHOLDER)</span>
-        <input value={baseUrl} onChange={e => changeUrl(e.target.value)} spellCheck={false} />
-        <small>Mặc định là DEFAULT_MINI_APP_URL (đang là mini app SDUI). Mini app preview layout nằm ở repo khác và chưa có: thay bằng link thật khi có. Dùng <code>{'{snapshotId}'}</code> nếu cần đặt id vào chỗ cụ thể.</small>
-      </label>
-      <div className="dev-actions">
-        <button className="dev-btn active" onClick={create} disabled={busy || text.trim() === ''}>{busy ? 'Đang tạo...' : 'Tạo QR'}</button>
-      </div>
-      {error && <p className="dev-warning error">{error}</p>}
-      {result && (
-        <div className="dev-qr">
-          <img src={result.qr} alt="QR mở mini app preview" width={200} height={200} />
-          <div>
-            <p className="dev-muted">Hết hạn: <b>{formatTime(result.created.expiresAt)}</b>{result.masked > 0 && <> · đã che {result.masked} giá trị nhạy cảm</>}</p>
-            <input className="dev-qr-link" readOnly value={result.link} onFocus={e => e.currentTarget.select()} />
-            <div className="dev-actions"><button className="dev-btn" onClick={copy}>{copied ? 'Đã copy' : 'Copy link'}</button></div>
-            <small className="dev-muted">snapshotId: <code>{result.created.id}</code></small>
+    <details className="dev-step dev-disclosure">
+      <summary>
+        <span>
+          <span className="dev-disclosure-title">Xem trên điện thoại <span className="tag tag-warning">Thử nghiệm</span></span>
+          <span className="dev-disclosure-sub">Tạo mã QR cho layout đang kiểm tra</span>
+        </span>
+      </summary>
+      <div className="dev-disclosure-body">
+        <p className="dev-msg warn">Màn hình preview trên mini app chưa làm xong, nên quét QR hiện <b>chưa xem được</b> layout. Xem trang Docs → Preview layout trên mini app.</p>
+        <p className="dev-muted">
+          Layout được gửi lên server và lưu 24 giờ (đã che session, userID, agent_id, số điện thoại). QR chỉ chứa <code>snapshotId</code>, không chứa layout hay dữ liệu người dùng.
+        </p>
+        <div className="dev-segment-row">
+          <div className="dev-field">
+            <span className="dev-label" id="snap-env">Môi trường</span>
+            <div className="segmented" role="group" aria-labelledby="snap-env">
+              {SNAPSHOT_ENVS.map(v => <button key={v} type="button" aria-pressed={env === v} onClick={() => onMetaChange({ env: v })}>{v}</button>)}
+            </div>
           </div>
         </div>
-      )}
+        <div className="dev-grid">
+          <label className="dev-field">
+            <span className="dev-label">appVersion</span>
+            <input value={appVersion} onChange={e => onMetaChange({ appVersion: e.target.value })} spellCheck={false} autoComplete="off" />
+          </label>
+          <label className="dev-field span-2">
+            <span className="dev-label">Link mini app preview</span>
+            <input value={baseUrl} onChange={e => changeUrl(e.target.value)} spellCheck={false} />
+            <span className="dev-hint">Tạm dùng link mini app SDUI. Thay bằng link thật khi team miniapp làm xong. Dùng <code>{'{snapshotId}'}</code> nếu cần đặt id vào chỗ cụ thể.</span>
+          </label>
+        </div>
+        <div className="dev-form-actions">
+          <button type="button" className="btn btn-primary btn-sm" onClick={create} disabled={busy || text.trim() === ''}>{busy ? 'Đang tạo…' : 'Tạo QR'}</button>
+          {text.trim() === '' && <span className="dev-hint">Cần có response trước.</span>}
+        </div>
+        {error && <p className="dev-msg error">{error}</p>}
+        {result && (
+          <div className="dev-qr">
+            <img src={result.qr} alt="QR mở mini app preview" width={180} height={180} />
+            <div>
+              <p className="dev-muted">Hết hạn lúc <b>{formatTime(result.created.expiresAt)}</b>{result.masked > 0 && <> · đã che {result.masked} giá trị nhạy cảm</>}</p>
+              <input className="dev-qr-link" readOnly value={result.link} onFocus={e => e.currentTarget.select()} aria-label="Link preview" />
+              <button type="button" className="btn btn-outline btn-sm" onClick={copy}>{copied ? 'Đã copy' : 'Copy link'}</button>
+              <p className="dev-hint">snapshotId: <code>{result.created.id}</code></p>
+            </div>
+          </div>
+        )}
+      </div>
     </details>
   )
 }

@@ -1,6 +1,6 @@
-# 🎨 SDUI là gì?
+# SDUI là gì?
 
-> Tài liệu này dành cho **PO, designer, marketing, QA** và bất kỳ ai muốn hiểu SDUI mà không cần biết lập trình. Nếu bạn là developer, xem thêm tab **Document** trong trang [SDUI](/sdui).
+Trang này giải thích SDUI cho **PO, designer, marketing, QA** và bất kỳ ai. Template SDUI được tạo và quản lý trên [Athena](https://athena-uat.mservice.io/sdui/templates), không phải trên công cụ này.
 
 ---
 
@@ -8,7 +8,7 @@
 
 **SDUI (Server-Driven UI)** nghĩa là: **giao diện do server "ra lệnh"**. Thay vì vẽ cứng giao diện vào trong app, chúng ta gửi cho app một **bản mô tả** ("ở đây có ảnh, bên dưới là dòng chữ, cuối cùng là nút bấm màu hồng"), và app MoMo tự vẽ đúng như mô tả đó.
 
-### Ví dụ dễ hình dung 🍰
+### Ví dụ dễ hình dung
 
 Hãy tưởng tượng app MoMo là một **thợ làm bánh** trong mỗi chiếc điện thoại:
 
@@ -21,30 +21,29 @@ Hãy tưởng tượng app MoMo là một **thợ làm bánh** trong mỗi chi�
 
 | Lợi ích | Ý nghĩa thực tế |
 |---|---|
-| 🚀 **Ra mắt nhanh** | Thay đổi banner, widget, card khuyến mãi mà không chờ release app |
-| 🎯 **Linh hoạt theo chiến dịch** | Mỗi chiến dịch có thể có giao diện riêng, bật/tắt theo thời gian |
-| 📱 **Một bản, hai nền tảng** | Một bản mô tả dùng chung cho cả **Android** và **iOS** |
-| ⚡ **Mượt và ổn định** | App vẽ bằng công nghệ gốc của điện thoại (native), nhanh hơn và ít lỗi hơn |
-| 🧪 **Thử nghiệm dễ dàng** | Dễ làm A/B test: cho các nhóm người dùng thấy các giao diện khác nhau |
+| **Ra mắt nhanh** | Thay đổi banner, widget, card khuyến mãi mà không chờ release app |
+| **Linh hoạt theo chiến dịch** | Mỗi chiến dịch có thể có giao diện riêng, bật/tắt theo thời gian |
+| **Một bản, hai nền tảng** | Một bản mô tả dùng chung cho cả **Android** và **iOS** |
+| **Mượt và ổn định** | App vẽ bằng công nghệ gốc của điện thoại (native), nhanh hơn và ít lỗi hơn |
 
 ---
 
-## Giao diện được ghép từ "mảnh LEGO" 🧱
+## Giao diện được ghép từ "mảnh LEGO"
 
 Mỗi giao diện SDUI được ghép từ **10 loại mảnh ghép** mà app đã biết sẵn:
 
 | Mảnh ghép | Dùng để làm gì | Ví dụ |
 |---|---|---|
-| 📦 **Khung** (container) | Xếp các mảnh khác theo hàng ngang, cột dọc hoặc danh sách cuộn | Một hàng gồm nhiều thẻ voucher |
-| 🗂️ **Hộp chồng** (box) | Đặt các mảnh chồng lên nhau | Chữ nằm đè lên ảnh nền |
-| 🔤 **Chữ** (text) | Hiển thị nội dung chữ | "Giảm 50% cho đơn đầu tiên" |
-| 🖼️ **Ảnh** (image) | Hiển thị hình ảnh, logo, icon | Logo thương hiệu |
-| 🔘 **Nút bấm** (button) | Mở một màn hình khác hoặc thực hiện hành động | "Nhận ngay", "Xem chi tiết" |
-| 🏷️ **Nhãn** (tag) | Nhãn nhỏ có màu nền | "HOT", "Mới" |
-| ↔️ **Khoảng trống** (spacer) | Tạo khoảng cách giữa các mảnh | Đẩy nút bấm sang phải |
-| 🎠 **Trang trượt** (pager) | Nhiều trang vuốt ngang | Carousel banner |
-| ⚫ **Chấm trang** (pageIndicator) | Các chấm nhỏ cho biết đang ở trang nào | ● ○ ○ |
-| 📊 **Thanh tiến độ** (progressBar) | Thể hiện tiến độ hoàn thành | "Đã hoàn thành 3/5 nhiệm vụ" |
+| **Khung** (container) | Xếp các mảnh khác theo hàng ngang, cột dọc hoặc danh sách cuộn | Một hàng gồm nhiều thẻ voucher |
+| **Hộp chồng** (box) | Đặt các mảnh chồng lên nhau | Chữ nằm đè lên ảnh nền |
+| **Chữ** (text) | Hiển thị nội dung chữ | "Giảm 50% cho đơn đầu tiên" |
+| **Ảnh** (image) | Hiển thị hình ảnh, logo, icon | Logo thương hiệu |
+| **Nút bấm** (button) | Mở một màn hình khác hoặc thực hiện hành động | "Nhận ngay", "Xem chi tiết" |
+| **Nhãn** (tag) | Nhãn nhỏ có màu nền | "HOT", "Mới" |
+| **Khoảng trống** (spacer) | Tạo khoảng cách giữa các mảnh | Đẩy nút bấm sang phải |
+| **Trang trượt** (pager) | Nhiều trang vuốt ngang | Carousel banner |
+| **Chấm trang** (pageIndicator) | Các chấm nhỏ cho biết đang ở trang nào | ● ○ ○ |
+| **Thanh tiến độ** (progressBar) | Thể hiện tiến độ hoàn thành | "Đã hoàn thành 3/5 nhiệm vụ" |
 
 **Ví dụ:** một thẻ ưu đãi được ghép từ Khung, Ảnh, Nhãn, Chữ, Khoảng trống và Nút bấm.
 
@@ -63,30 +62,30 @@ Mỗi giao diện SDUI được ghép từ **10 loại mảnh ghép** mà app đ
 ]}}
 ```
 
-> 💡 Vì app chỉ hiểu đúng 10 mảnh này, **mọi thiết kế cần được dựng từ các mảnh trên**. Nếu thiết kế cần một kiểu hiển thị đặc biệt chưa có, hãy trao đổi với App Team trước.
+> Vì app chỉ hiểu đúng 10 mảnh này, **mọi thiết kế cần được dựng từ các mảnh trên**. Nếu thiết kế cần một kiểu hiển thị đặc biệt chưa có, hãy trao đổi với App Team trước.
 
 ---
 
-## Mỗi mảnh ghép gồm những gì và làm được gì? 🔍
+## Mỗi mảnh ghép gồm những gì và làm được gì?
 
-Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy chỉnh** (cách nó hiển thị). Trong Editor, bấm chọn một mảnh trên bản xem trước, bảng thuộc tính bên phải sẽ hiện đúng các tùy chỉnh dưới đây.
+Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy chỉnh** (cách nó hiển thị).
 
-### Tính năng chung — mảnh nào cũng có ✨
+### Tính năng chung — mảnh nào cũng có
 
 | Tính năng | Ý nghĩa |
 |---|---|
-| 📐 **Kích thước** | Đặt chiều rộng / chiều cao cố định, hoặc **giãn hết chiều ngang / chiều dọc** còn trống |
-| 🎨 **Màu nền** | Tô màu nền cho mảnh |
-| ⭕ **Bo góc** | Làm tròn các góc |
-| 🔲 **Viền** | Thêm đường viền với độ dày và màu tùy chọn |
-| ↕️ **Khoảng đệm (padding)** | Khoảng cách từ mép mảnh vào nội dung bên trong, chỉnh riêng từng cạnh hoặc cả 4 cạnh |
-| 👆 **Bấm vào cả vùng** | Bấm vào bất kỳ mảnh nào cũng có thể **mở màn hình khác** hoặc **thực hiện một hành động** |
-| 📈 **Đo lường (tracking)** | Ghi nhận khi người dùng **nhìn thấy** (hiện đủ 100% trên màn hình) và khi người dùng **bấm** |
-| ⏰ **Hết hạn tự ẩn** | Đặt thời điểm hết hạn, sau thời điểm đó mảnh **tự ẩn đi**, ví dụ nhãn "Flash sale" chỉ hiện đến 24h (không áp dụng cho mảnh ngoài cùng) |
+| **Kích thước** | Đặt chiều rộng / chiều cao cố định, hoặc **giãn hết chiều ngang / chiều dọc** còn trống |
+| **Màu nền** | Tô màu nền cho mảnh |
+| **Bo góc** | Làm tròn các góc |
+| **Viền** | Thêm đường viền với độ dày và màu tùy chọn |
+| **Khoảng đệm (padding)** | Khoảng cách từ mép mảnh vào nội dung bên trong, chỉnh riêng từng cạnh hoặc cả 4 cạnh |
+| **Bấm vào cả vùng** | Bấm vào bất kỳ mảnh nào cũng có thể **mở màn hình khác** hoặc **thực hiện một hành động** |
+| **Đo lường (tracking)** | Ghi nhận khi người dùng **nhìn thấy** (hiện đủ 100% trên màn hình) và khi người dùng **bấm** |
+| **Hết hạn tự ẩn** | Đặt thời điểm hết hạn, sau thời điểm đó mảnh **tự ẩn đi**, ví dụ nhãn "Flash sale" chỉ hiện đến 24h (không áp dụng cho mảnh ngoài cùng) |
 
-> 🎨 Màu luôn viết dạng mã 6 ký tự có dấu `#`, ví dụ `#A50064` (hồng MoMo). Không dùng tên màu như "red".
+> Màu luôn viết dạng mã 6 ký tự có dấu `#`, ví dụ `#A50064` (hồng MoMo). Không dùng tên màu như "red".
 
-### 📦 Khung (container)
+### Khung (container)
 - **Gồm:** một danh sách các mảnh con.
 - **Tùy chỉnh được:**
   - **Cách xếp:** cột dọc, hàng ngang, **danh sách cuộn dọc** hoặc **danh sách cuộn ngang**.
@@ -116,7 +115,7 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-### 🗂️ Hộp chồng (box)
+### Hộp chồng (box)
 - **Gồm:** một danh sách các mảnh con, xếp **chồng lên nhau**, mảnh sau nằm trên.
 - **Tùy chỉnh được:** **9 vị trí** đặt nội dung: trên / giữa / dưới × trái / giữa / phải.
 - **Dùng khi:** cần đặt chữ hoặc nhãn đè lên ảnh, gắn huy hiệu vào góc thẻ.
@@ -140,7 +139,7 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-### 🔤 Chữ (text)
+### Chữ (text)
 - **Gồm:** nội dung chữ.
 - **Tùy chỉnh được:**
   - **11 kiểu chữ** theo chuẩn MoMo, từ tiêu đề lớn (24) đến chữ mô tả nhỏ (10).
@@ -164,7 +163,7 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-### 🖼️ Ảnh (image)
+### Ảnh (image)
 - **Gồm:** đường link của ảnh.
 - **Tùy chỉnh được:**
   - **Cách hiển thị:** **vừa khung** (thấy trọn ảnh) hoặc **phủ kín khung** (cắt bớt phần thừa).
@@ -183,7 +182,7 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-### 🔘 Nút bấm (button)
+### Nút bấm (button)
 - **Gồm:** chữ trên nút, icon bên trái / bên phải (tùy chọn).
 - **Tùy chỉnh được:**
   - **7 kiểu nút** theo chuẩn MoMo: chính (hồng), phụ, nền nhạt, viền, cảnh báo, chỉ chữ, vô hiệu.
@@ -211,10 +210,10 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-### 🏷️ Nhãn (tag)
+### Nhãn (tag)
 - **Gồm:** chữ trên nhãn, icon nhỏ bên trái (tùy chọn).
 - **Tùy chỉnh được:**
-  - **5 bộ màu có sẵn:** 🔵 thông tin, 🟢 thành công, 🔴 lỗi, 🟠 cảnh báo, 🟡 nổi bật. Không chọn thì nhãn màu xám.
+  - **5 bộ màu có sẵn:** thông tin, thành công, lỗi, cảnh báo, nổi bật. Không chọn thì nhãn màu xám.
   - **Tự chọn màu nền và màu chữ** nếu không muốn dùng bộ màu có sẵn.
 
 **Ví dụ:** 5 bộ màu có sẵn, nhãn mặc định (xám) và nhãn tự chọn màu.
@@ -235,7 +234,7 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-### ↔️ Khoảng trống (spacer)
+### Khoảng trống (spacer)
 - **Gồm:** không có nội dung, chỉ chiếm chỗ.
 - **Tùy chỉnh được:** **độ dài tối thiểu.**
 - **Cách hoạt động:**
@@ -243,7 +242,7 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
   - Trong danh sách cuộn hoặc hộp chồng thì **không giãn**.
 - **Lưu ý:**
   - Muốn các mảnh cách nhau **đều** thì dùng "khoảng cách" của Khung, không dùng nhiều khoảng trống.
-  - Nếu trong hàng có **chữ**, Android có thể chia chỗ trống cho cả chữ nên khoảng trống không đẩy được hết sang lề. Hãy kiểm tra bằng chế độ **So sánh** trong Editor.
+  - Nếu trong hàng có **chữ**, Android có thể chia chỗ trống cho cả chữ nên khoảng trống không đẩy được hết sang lề. Hãy kiểm tra trên máy thật, cả Android và iOS.
 
 **Ví dụ:** khoảng trống ở giữa đẩy logo sát lề trái và nút "Xem tất cả" sát lề phải.
 
@@ -255,7 +254,7 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-### 🎠 Trang trượt (pager)
+### Trang trượt (pager)
 - **Gồm:** nhiều trang, mỗi mảnh con là một trang.
 - **Tùy chỉnh được:**
   - **Bật / tắt hàng chấm** chỉ trang. Chấm chỉ hiện khi có từ 2 trang trở lên.
@@ -279,7 +278,7 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-### ⚫ Chấm trang (pageIndicator)
+### Chấm trang (pageIndicator)
 - **Gồm:** một hàng chấm nhỏ.
 - **Tùy chỉnh được:**
   - **Tổng số chấm.**
@@ -295,7 +294,7 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-### 📊 Thanh tiến độ (progressBar)
+### Thanh tiến độ (progressBar)
 - **Gồm:**
   - **Giá trị hiện tại** và **giá trị tối đa**, ví dụ 3 / 5.
   - Hai dòng chữ nhỏ phía trên thanh, một bên trái, một bên phải.
@@ -316,45 +315,23 @@ Mỗi mảnh ghép có **nội dung** (thứ nó hiển thị) và các **tùy c
 ]}}
 ```
 
-> 💡 **Nội dung động** (xem phần bên dưới) chỉ gắn được vào 4 mảnh: **Chữ, Ảnh, Nhãn, Nút bấm**.
+> **Nội dung động** (xem phần bên dưới) chỉ gắn được vào 4 mảnh: **Chữ, Ảnh, Nhãn, Nút bấm**.
 
 ---
 
-## Quy trình làm một giao diện SDUI trên công cụ này
+## Làm một giao diện SDUI từ đầu đến cuối
 
-```text
- ✏️ Thiết kế     →   🔄 Chuyển đổi    →   🛠️ Chỉnh sửa    →   💾 Lưu    →   📱 Xem trên điện thoại
-  (Figma)          (Figma migration)      (Editor)       (Template)      (QR Mini App)
-```
+1. **Thiết kế trên Figma.** Designer vẽ bằng các thành phần của MoMo Design và chỉ dùng 10 mảnh ghép ở trên.
+2. **Dựng template trên Athena.** Tạo template tại [Athena](https://athena-uat.mservice.io/sdui/templates). Hướng dẫn chi tiết có trên Athena.
+3. **Kiểm tra trên điện thoại thật.** Xem trên cả Android và iOS trước khi đưa ra người dùng. Bản xem trước trên web chỉ là mô phỏng.
+4. **Gắn vào vị trí hiển thị.** Template cần được cấu hình vào một vị trí (`refId`, `blockId`) qua quy trình của team Cornerstone. Chỉ lưu template thì người dùng chưa thấy gì.
+5. **Khi giao diện không hiện:** QA hoặc dev dùng **Dev Tools → Inspector** trên công cụ này. Inspector cho biết khối SDUI có trong dữ liệu server trả về không, và vì sao nó không được vẽ.
 
-### Bước 1 — Thiết kế trên Figma ✏️
-Designer vẽ giao diện trên Figma như bình thường, ưu tiên dùng các thành phần có sẵn của MoMo Design.
-
-### Bước 2 — Chuyển thiết kế sang SDUI 🔄
-Vào trang **SDUI → Figma migration**. Công cụ sẽ đọc thiết kế và **tự động chuyển** thành bản mô tả SDUI. Nếu thiếu màu, ảnh hoặc khoảng cách, công cụ sẽ hiện **cảnh báo** để bạn bổ sung.
-
-👉 Hướng dẫn chi tiết từng bước có ngay trong tab Figma migration ("Hướng dẫn: Figma → MoMo Design → SDUI").
-
-### Bước 3 — Chỉnh sửa trong Editor 🛠️
-Bấm **Open in Editor** để mở trình chỉnh sửa. Tại đây bạn có thể:
-
-- 👀 **Xem trước** giao diện trên khung **Android** và **iOS**, hoặc đặt **cạnh nhau để so sánh**.
-- 🖱️ **Bấm vào bất kỳ phần nào** trên bản xem trước để chọn và sửa: đổi chữ, đổi màu, đổi ảnh, chỉnh khoảng cách…
-- ➕ **Thêm / xoá / sắp xếp** các mảnh ghép ở bảng **Layers** bên trái.
-- ↶ **Undo / Redo** khi lỡ tay.
-- ⚠️ Xem **cảnh báo** (❌ lỗi, ⚠️ cần chú ý, ℹ️ thông tin) — bấm vào cảnh báo để biết chính xác phần nào có vấn đề.
-
-### Bước 4 — Lưu thành Template 💾
-Đặt tên rồi bấm **Save schema**. Giao diện được lưu vào **Thư viện SDUI Templates**, dùng chung cho cả team — ai cũng có thể mở ra xem, chỉnh sửa hoặc **Save as copy** để tạo phiên bản mới.
-
-### Bước 5 — Xem trên điện thoại thật 📱
-Sau khi lưu, bấm **Mini App QR** để tạo mã QR. Mở app MoMo và **quét mã** để xem giao diện hiển thị thật trên điện thoại của bạn.
-
-> ⚠️ Bản xem trước trên web là **mô phỏng**. Luôn kiểm tra lại trên **điện thoại thật** (cả Android và iOS) trước khi đưa ra người dùng. Những chỗ có **viền đỏ nét đứt** trên bản xem trước là phần công cụ chưa chắc chắn — cần đặc biệt kiểm tra.
+> Các ví dụ trong trang này cũng là mô phỏng trên web. Chỗ có **viền đỏ nét đứt** là phần mô phỏng chưa chắc giống app thật, cần kiểm tra kỹ trên máy.
 
 ---
 
-## Nội dung động — "chỗ trống điền sau" ✍️
+## Nội dung động — "chỗ trống điền sau"
 
 Nhiều giao diện cần hiển thị **thông tin riêng cho từng người**, ví dụ tên người dùng, số tiền hoàn, số voucher còn lại…
 
@@ -364,36 +341,36 @@ Thay vì gõ cứng, bạn có thể biến một dòng chữ, ảnh, nhãn ho�
 |---|---|---|
 | "Chào **{tên}**, bạn có **{số}** voucher" | "Chào **Lan**, bạn có **3** voucher" | "Chào **Minh**, bạn có **1** voucher" |
 
-> 💡 Tên các "chỗ trống" cần **thống nhất với team Backend** để hệ thống biết điền dữ liệu nào vào đâu.
+> Tên các "chỗ trống" cần **thống nhất với team Backend** để hệ thống biết điền dữ liệu nào vào đâu.
 
 ---
 
-## Từ điển nhanh 📘
+## Từ điển nhanh
 
 | Thuật ngữ | Nghĩa dễ hiểu |
 |---|---|
 | **SDUI** | Server-Driven UI — giao diện do server gửi bản mô tả, app tự vẽ |
 | **Schema / JSON** | "Công thức" mô tả giao diện, dạng văn bản mà máy đọc được |
-| **Template** | Một giao diện đã lưu trong thư viện, có thể dùng lại |
+| **Template** | Một giao diện SDUI đã lưu trên Athena, dùng lại được |
 | **Component** | Một "mảnh LEGO" (chữ, ảnh, nút…) |
 | **Native** | Vẽ bằng công nghệ gốc của điện thoại (Android / iOS), nhanh và mượt |
-| **Preview** | Bản xem trước trên trình duyệt |
+| **Preview** | Bản xem trước trên trình duyệt, chỉ là mô phỏng |
+| **refId / blockId** | Vị trí trong app / một khối nội dung ở vị trí đó |
 | **Dynamic field / Variable** | "Chỗ trống" được tự điền dữ liệu riêng của từng người dùng |
-| **Lint / Cảnh báo** | Công cụ tự kiểm tra và báo những chỗ có thể hiển thị sai |
 | **Widget** | Một khối giao diện nhỏ, thường nằm trên trang chủ MoMo |
 
 ---
 
-## Câu hỏi thường gặp ❓
+## Câu hỏi thường gặp
 
-**Tôi không biết code, có dùng được công cụ này không?**
-Có. Bạn có thể đi trọn quy trình Figma → Editor → Lưu → Quét QR mà không cần viết code. Phần "công thức" (JSON) được công cụ tự tạo ra.
+**Tôi không biết code, có làm được giao diện SDUI không?**
+Bạn không cần biết code để hiểu và thiết kế theo SDUI: chỉ cần ghép từ 10 mảnh ở trên. Cách dựng template xem hướng dẫn trên Athena.
 
 **Sửa template xong thì người dùng thấy ngay chưa?**
-Chưa. Lưu template chỉ lưu vào thư viện của công cụ. Để đưa ra người dùng thật, template cần được cấu hình vào chiến dịch/vị trí hiển thị qua quy trình của team Cornerstone.
+Chưa. Lưu template chỉ lưu vào thư viện template. Để người dùng thật thấy, template cần được gắn vào vị trí hiển thị qua quy trình của team Cornerstone.
 
 **Vì sao Android và iOS trông hơi khác nhau?**
-Mỗi hệ điều hành có cách vẽ riêng nên đôi khi có chênh lệch nhỏ. Hãy dùng chế độ **So sánh** trong Editor và kiểm tra trên máy thật.
+Mỗi hệ điều hành có cách vẽ riêng nên đôi khi có chênh lệch nhỏ. Các mục "Lưu ý" ở trên ghi rõ những chỗ khác nhau. Luôn kiểm tra trên máy thật cả hai hệ điều hành.
 
 **Thiết kế của tôi có kiểu hiển thị đặc biệt không ghép được từ 10 mảnh trên?**
 Liên hệ App Team để đánh giá. Mảnh ghép mới cần được thêm vào app và phát hành phiên bản mới thì mới dùng được.
@@ -403,14 +380,8 @@ Liên hệ App Team để đánh giá. Mảnh ghép mới cần được thêm v
 
 ---
 
-## Cần hỗ trợ? 🙋
+## Cần hỗ trợ?
 
-| Vai trò | Người phụ trách |
-|---|---|
-| 👨‍💻 App Team | `tuan.pham1`, `phuong.tran18` |
-| 📊 Product Owner | `hien.nguyen14`, `linh.vu1` |
-| 🛠️ Platform Support | `huong.vu4`, `phuong.do2` |
-
-📝 Vui lòng **lên kế hoạch trên bảng Cornerstone – Features** trước khi bắt đầu để team sắp xếp resources hiệu quả.
-
-👉 Bắt đầu ngay: mở trang **[SDUI](/sdui)**.
+- Danh sách người phụ trách: xem mục **Liên hệ** trong [Giới thiệu](/docs?doc=introduction).
+- Trước khi làm một giao diện mới, hãy điền kế hoạch vào bảng **Cornerstone – Features** để team sắp xếp người hỗ trợ.
+- Tạo template: [Athena](https://athena-uat.mservice.io/sdui/templates).

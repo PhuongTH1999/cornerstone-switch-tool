@@ -397,7 +397,7 @@ export default function RichMarkdownEditor({ value, onChange, placeholder, label
         {button('I', 'In nghiêng (Ctrl/⌘+I)', () => run(callCommand(toggleEmphasisCommand.key)), toolbar.marks.emphasis)}
         {button('S', 'Gạch ngang', () => run(callCommand(toggleStrikethroughCommand.key)), toolbar.marks.strike_through)}
         {button('</>', 'Code trong dòng (Ctrl/⌘+E)', () => run(callCommand(toggleInlineCodeCommand.key)), toolbar.marks.inline_code)}
-        {button('🔗', 'Chèn hoặc sửa link', openLink, toolbar.marks.link)}
+        {button('Link', 'Chèn hoặc sửa link', openLink, toolbar.marks.link)}
         <span className="rich-editor-sep" />
         {button('• Danh sách', 'Danh sách gạch đầu dòng', () => run(callCommand(wrapInBulletListCommand.key)))}
         {button('1. Danh sách', 'Danh sách đánh số', () => run(callCommand(wrapInOrderedListCommand.key)))}

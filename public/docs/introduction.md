@@ -1,135 +1,75 @@
-# 📖 Cornerstone - Introduction
+# Giới thiệu Cornerstone
 
-> Cornerstone (CNS) là **nền tảng Server-Driven UI (SDUI)** cung cấp nội dung động và render native widgets trên toàn bộ ứng dụng MoMo. Bộ công cụ này giúp bạn quản lý luồng (native / RN), xuất cấu hình plugin, sinh schema SDUI và tra cứu tài liệu tích hợp — tất cả ở một nơi.
-
----
+Trang này giải thích Cornerstone là gì, công cụ này giúp bạn làm được gì và cần liên hệ ai.
 
 ## Cornerstone là gì?
 
-**Cornerstone Native view** cho phép render các format quảng cáo/nội dung do hệ thống CNS build, trực tiếp bằng **native** (Android Compose / iOS SwiftUI) thay vì React Native, giúp tăng hiệu năng và độ ổn định hơn.
+**Cornerstone (CNS)** là hệ thống quyết định **nội dung nào hiển thị ở vị trí nào** trong app MoMo: banner, widget, popup, floating icon…
 
-### Mục đích chuyển sang Native:
+- **Server** quyết định nội dung. Muốn đổi banner hay widget thì đổi cấu hình trên server, **không cần phát hành app mới**.
+- **App** chỉ nhận nội dung và vẽ ra màn hình.
 
-- **⚡ Hiệu năng cao hơn** — Render native components trực tiếp thay vì React Native
-- **🔌 Truy cập API trực tiếp** — Kết nối trực tiếp đến API hệ thống mà không cần lớp trung gian
-- **🛡️ Ổn định hơn** — Ít crash hơn và ổn định hơn so với các giải pháp web-based
-- **📦 Bundle JS nhỏ hơn** — Giảm kích thước bundle bằng cách chuyển rendering sang native
+**Cornerstone Native** là cách app vẽ nội dung đó bằng công nghệ gốc của điện thoại (Android Compose, iOS SwiftUI) thay vì React Native. Lợi ích:
 
----
+- Tải nhanh hơn, hiển thị mượt hơn.
+- Ổn định hơn, ít crash hơn.
+- Mini App nhẹ hơn, vì phần vẽ giao diện chuyển sang app.
 
-## Tính năng chính
+## Ba khái niệm cần biết
 
-Cornerstone cung cấp toàn bộ toolkit cho SDUI:
+| Khái niệm | Nghĩa dễ hiểu | Ví dụ |
+|---|---|---|
+| `refId` | **Vị trí** trong app, thường là một màn hình hoặc một vùng của màn hình. | `AllServiceScreen` |
+| `blockId` | **Một khối nội dung** trong vị trí đó. Một vị trí có thể có nhiều khối. | `AllServiceScreen_Default_block_1` |
+| Định dạng (format) | **Dạng hiển thị** của khối: banner, widget, popup… | Carousel banner |
 
-### 1️⃣ **Trình tạo Component SDUI** 🎨
-Tạo và quản lý UI components bằng JSON schema hoạt động natively trên Android và iOS.
+Khi báo lỗi "widget không hiện", hãy gửi kèm `refId` và `blockId`. Đó là hai thông tin đầu tiên team cần.
 
-### 2️⃣ **Quản lý Templates** 📚
-Templates có sẵn cho product cards, ranking lists, content modules và custom layouts.
+## Định dạng được hỗ trợ
 
-### 3️⃣ **Flow Rules Engine** 📋
-Định nghĩa rules cho platform targeting, user segmentation, A/B testing và conditional delivery.
+Cornerstone Native vẽ được các định dạng do team Cornerstone build:
 
-### 4️⃣ **Tích hợp Figma Plugin** 🎨
-Export cấu hình plugin với nhiều platform flavors cho workflow design-to-code liền mạch.
+| Định dạng | Mô tả |
+|---|---|
+| Widget | Khối nội dung trên màn hình, nhiều kiểu (trừ Decentralized widget) |
+| Carousel banner | Nhiều banner vuốt ngang |
+| Half banner | Banner rộng một nửa màn hình |
+| Masthead banner | Banner lớn tràn chiều ngang ở đầu màn hình |
+| Thin banner | Banner mỏng, chiều cao thấp |
+| Floating icon | Icon nổi ở vị trí cố định |
+| Popup | Hộp thoại hiện đè lên màn hình |
+| SDUI | Giao diện tự thiết kế, ghép từ các mảnh có sẵn. Xem [SDUI là gì?](/docs?doc=sdui) |
 
-### 5️⃣ **Kiểm soát truy cập theo Role** 👑
-- **Owner** — Toàn quyền (quản lý users, settings)
-- **Admin** — Quản lý features và deployment
-- **Guest** — Chỉ xem (read-only access)
+Xem hình minh hoạ từng loại ở **Trang chủ → Định dạng được hỗ trợ**.
 
-### 6️⃣ **Xác thực & Quản lý Users** 🔐
-- JWT auth với username/password
-- Google OAuth integration
-- Auto-create user trên lần đăng nhập đầu tiên
+**Không hỗ trợ:** định dạng do team khác tự build, ví dụ promotion widget, widget Quản lý chi tiêu (QLCT) cũ. Chưa chắc định dạng của bạn có được hỗ trợ không: hỏi Product Owner ở mục [Liên hệ](#liên-hệ).
 
----
+## Công cụ này giúp bạn làm gì?
 
-## Định dạng Widget được hỗ trợ
+| Bạn cần | Vào đâu | Thường dành cho |
+|---|---|---|
+| Hiểu SDUI và cách thiết kế cho SDUI | [SDUI là gì?](/docs?doc=sdui) | PO, designer, marketing |
+| Tạo hoặc sửa template SDUI | [Athena](https://athena-uat.mservice.io/sdui/templates) (công cụ khác) | Designer, PO |
+| Tìm vì sao một widget không hiện | **Dev Tools → Inspector**: dán response hoặc gọi API, xem từng khối có được vẽ không và vì sao | QA, dev |
+| Chọn vẽ bằng native hay React Native cho từng trường hợp | **Flow Tools → Switch rules**, có ô thử để kiểm tra kết quả | PO, dev |
+| Biết version mới thay đổi gì, team mình cần làm gì | [ChangeLog](/docs?doc=changelog) | Mọi team dùng Cornerstone |
+| Gắn Cornerstone vào màn hình của team mình | [Tổng quan tích hợp](/docs?doc=integration-overview) | Dev |
+| Đóng gói Figma plugin | **Flow Tools → Plugin config** | Designer |
 
-Native view hiện tại hỗ trợ các định dạng **CNS-built** sau:
+**Lưu ý về Flow Tools:** rule hiện chỉ lưu trên trình duyệt bạn đang dùng, chưa lưu lên server. Muốn chia sẻ, dùng tab **JSON config** để sao chép hoặc tải file cấu hình.
 
-| Format | Mô tả |
-|--------|-------|
-| 📦 **Widget** | Widget chuẩn (trừ Decentralized) |
-| 🎠 **Carousel Banner** | Banner cuộn ngang |
-| 🎨 **Half Banner** | Banner 50% chiều rộng |
-| 🏠 **Masthead Banner** | Banner header toàn chiều rộng |
-| 📌 **Thin Banner** | Banner chiều cao tối thiểu |
-| 🔔 **Floating Icon** | Icon cố định vị trí |
-| 🪟 **POPUP** | Dialog modal |
+## Quy trình khi team bạn muốn dùng Cornerstone
 
-> ⚠️ **Không hỗ trợ** format do bên thứ 3 tự build (vd: promotion widget, QLCT widget cũ).
+1. **Lên kế hoạch:** điền nhu cầu vào bảng **Cornerstone – Features**: màn hình nào, định dạng gì, dự kiến khi nào.
+2. **Xếp lịch:** team Cornerstone xem kế hoạch và sắp xếp người hỗ trợ theo từng giai đoạn.
+3. **Tích hợp:** dev của team bạn làm theo [Tổng quan tích hợp](/docs?doc=integration-overview).
+4. **Kiểm tra:** QA kiểm tra trên máy thật, cả Android và iOS. Widget không hiện thì dùng Dev Tools → Inspector.
+5. **Theo dõi version:** mỗi khi có version mới, đọc mục "Các team cần làm gì" trong [ChangeLog](/docs?doc=changelog).
 
----
-
-## Tech Stack
-
-### 🖥️ Backend riêng
-- Backend được phát triển và triển khai ở repository riêng.
-- Frontend kết nối REST API qua cấu hình trong `src/config/api.ts`.
-
-### ⚛️ Frontend (React)
-- **React 18** + **TypeScript**
-- **React Router** cho navigation
-- **Context API** cho state management
-- **Vite** cho fast builds
-
----
-
-## Bắt đầu nhanh
-
-Chạy tại thư mục gốc của frontend:
-
-```bash
-npm install
-npm run dev
-```
-
-Frontend chạy trên `http://localhost:5173`. Mặc định khi phát triển, Vite proxy
-`/api` tới backend riêng tại `http://localhost:3000` (cấu hình trong `vite.config.ts`).
-Có thể đặt `VITE_API_URL` trong `.env.local` để dùng API khác; URL cần bao gồm `/api`.
-
-Bản production mặc định gọi backend AWS Lambda cấu hình trong `src/config/api.ts`.
-Xem `SETUP_GUIDE.md` để biết cách cấu hình và build frontend.
-Đăng nhập bằng tài khoản được cấp bởi backend hiện tại.
-
----
-
-## Hỗ trợ & Quy trình
-
-### Team Contact
+## Liên hệ
 
 | Vai trò | Người phụ trách |
-|---------|-----------------|
-| 👨‍💻 App Team | `tuan.pham1`, `phuong.tran18` |
-| 📊 Product Owner | `hien.nguyen14`, `linh.vu1` |
-| 🛠️ Platform Support | `huong.vu4`, `phuong.do2` |
-
-### Quy trình tích hợp
-
-📝 **Các team vui lòng:**
-1. Lên kế hoạch tích hợp trước
-2. Điền vào bảng **Cornerstone – Features**
-3. Team Cornerstone sẽ sắp xếp resources theo phase
-
----
-
-## Các tài liệu khác
-
-- 🧱 **[SDUI là gì?](/docs?doc=sdui)** — Giải thích SDUI và quy trình tạo giao diện
-- 🧭 **[Tổng quan tích hợp](/docs?doc=integration-overview)** — Chọn hướng tích hợp: Mini App (RN) hay Native/KMM
-- 📱 **[Mini App (RN)](/docs?doc=INTEGRATION)** — Tích hợp `CornerStoneWidget` trong Mini App
-- 🧩 **[Native / KMM](/docs?doc=native-kmm)** — Tích hợp `CornerStoneModule` / `CornerStoneProviders.providerCornerStoneView`
-- 🔄 **[Đồng bộ tài liệu](/docs?doc=sync-native-widget)** — Cách tài liệu native-widget được đồng bộ vào tool
-- 📡 **[API Reference](/docs?doc=api)** — Tham chiếu API endpoints
-- 🎨 **[SDUI Schema](/sdui)** — Đặc tả cấu trúc dữ liệu SDUI
-- 🗓️ **[Changelog](/docs?doc=changelog)** — Lịch sử version: mỗi version là feature hay hotfix, thay đổi gì, service cần làm gì để nâng cấp
-
----
-
-## Kế tiếp?
-
-- ✅ Đã hiểu Cornerstone là gì
-- 🔧 [Xem tài liệu Integration](/docs?doc=integration-overview)
-- 🚀 [Bắt đầu setup](/docs?doc=changelog)
+|---|---|
+| App Team: tích hợp, lỗi hiển thị trên app | `tuan.pham1`, `phuong.tran18` |
+| Product Owner: định dạng, kế hoạch, ưu tiên | `hien.nguyen14`, `linh.vu1` |
+| Platform Support (PCS) | `huong.vu4`, `phuong.do2` |

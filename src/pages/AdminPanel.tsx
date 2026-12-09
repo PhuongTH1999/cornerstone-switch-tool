@@ -60,7 +60,7 @@ export default function AdminPanel() {
       })
 
       // Show success message
-      setSuccessMessage(`✅ User added successfully!`)
+      setSuccessMessage('User added')
       setTimeout(() => setSuccessMessage(''), 3000)
 
       // Add to local list
@@ -97,7 +97,7 @@ export default function AdminPanel() {
         )
       )
 
-      setSuccessMessage(`✅ Role updated!`)
+      setSuccessMessage('Role updated')
       setTimeout(() => setSuccessMessage(''), 2000)
     } catch (err: any) {
       console.error(requestErrorMessage(err))
@@ -108,144 +108,100 @@ export default function AdminPanel() {
 
   if (user?.role !== 'owner') {
     return (
-      <div className="admin-container">
-        <div className="admin-content">
-          <div className="access-denied">
-            <h1>❌ Access Denied</h1>
-            <p>Only owners can access this page</p>
-          </div>
-        </div>
-      </div>
+      <main className="page page-narrow">
+        <header className="page-header">
+          <h1 className="page-title">Access denied</h1>
+          <p className="page-lead">Only owners can open this page. Ask an owner if you need access.</p>
+        </header>
+      </main>
     )
   }
 
   return (
-    <div className="admin-container">
+    <main className="page admin">
+      {successMessage && <div className="toast" role="status">{successMessage}</div>}
 
-      {/* Success Message Toast */}
-      {successMessage && (
-        <div className="toast-notification">
-          {successMessage}
+      <header className="page-header">
+        <h1 className="page-title">Owner dashboard</h1>
+        <p className="page-lead">Manage users and their roles.</p>
+      </header>
+
+      <section className="section" aria-labelledby="admin-members">
+        <div className="section-head">
+          <h2 id="admin-members" className="section-title">Members and roles</h2>
+          {!isLoading && <span className="text-muted">{users.length} members</span>}
         </div>
-      )}
 
-      <main className="admin-content">
-        <div className="admin-header">
-          <h1>👑 Owner Dashboard</h1>
-          <p className="subtitle">Manage users and permissions</p>
+        <form onSubmit={handleAddUser} className="panel admin-add">
+          <div className="form-group admin-add-email">
+            <label htmlFor="admin-new-user">User email or ID</label>
+            <input id="admin-new-user" type="text" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} placeholder="name@mservice.com.vn" />
+          </div>
+          <div className="form-group">
+            <label htmlFor="admin-new-role">Role</label>
+            <select id="admin-new-role" value={selectedRole} onChange={(e) => setSelectedRole(e.target.value)}>
+              <option value="guest">Guest</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+          <button type="submit" className="btn btn-primary" disabled={mutating || !newUserEmail}>
+            {mutating ? 'Saving…' : 'Add user'}
+          </button>
+        </form>
+
+        {isLoading ? (
+          <p className="admin-state" role="status">Loading users…</p>
+        ) : users.length === 0 ? (
+          <p className="admin-state">No users yet. Add the first one with the form above.</p>
+        ) : (
+          <div className="panel users-table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Username</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Role</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id}>
+                    <td><strong>{u.username}</strong></td>
+                    <td>{u.email}</td>
+                    <td>
+                      <select
+                        disabled={mutating}
+                        value={u.role}
+                        onChange={(e) => handleUpdateRole(u.id, e.target.value)}
+                        className="role-select"
+                        aria-label={`Role of ${u.username}`}
+                      >
+                        <option value="guest">Guest</option>
+                        <option value="admin">Admin</option>
+                        <option value="owner">Owner</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="section admin-roles" aria-labelledby="admin-role-levels">
+        <div className="section-head">
+          <h2 id="admin-role-levels" className="section-title">Role levels</h2>
         </div>
-
-        <div className="admin-grid">
-          {/* Add User Card */}
-          <div className="admin-card">
-            <h2>➕ Add User to Management</h2>
-
-            <form onSubmit={handleAddUser} className="admin-form">
-              <div className="form-group">
-                <label>User Email / ID</label>
-                <input
-                  type="text"
-                  value={newUserEmail}
-                  onChange={(e) => setNewUserEmail(e.target.value)}
-                  placeholder="user@example.com"
-                  className="form-input"
-                />
-              </div>
-
-              <div className="form-group">
-                <label>Assign Role</label>
-                <select
-                  value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value)}
-                  className="form-select"
-                >
-                  <option value="guest">👤 Guest (Limited access)</option>
-                  <option value="admin">⚙️ Admin (Full access)</option>
-                </select>
-              </div>
-
-              <button type="submit" className="btn btn-primary" disabled={mutating}>
-                {mutating ? 'Saving…' : 'Add User'}
-              </button>
-            </form>
-          </div>
-
-          {/* Users Table Card */}
-          <div className="admin-card admin-card-full">
-            <h2>👥 Members & Roles</h2>
-
-            {isLoading ? (
-              <p>Loading users...</p>
-            ) : users.length === 0 ? (
-              <p className="text-muted">No users yet</p>
-            ) : (
-              <div className="users-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Username</th>
-                      <th>Email</th>
-                      <th>Current Role</th>
-                      <th>Change Role</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.map((u) => (
-                      <tr key={u.id}>
-                        <td>
-                          <strong>{u.username}</strong>
-                        </td>
-                        <td>{u.email}</td>
-                        <td>
-                          <span className={`badge badge-${u.role}`}>
-                            {u.role}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="role-dropdown">
-                            <select
-                              disabled={mutating}
-                              value={u.role}
-                              onChange={(e) => handleUpdateRole(u.id, e.target.value)}
-                              className="role-select"
-                            >
-                              <option value="guest">👤 Guest</option>
-                              <option value="admin">⚙️ Admin</option>
-                              <option value="owner">👑 Owner</option>
-                            </select>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Info Card */}
-          <div className="admin-card">
-            <h2>📋 Role Levels</h2>
-
-            <div className="role-info">
-              <div className="role-item">
-                <h3>👑 Owner</h3>
-                <p>Full system access. Can manage users and assign roles.</p>
-              </div>
-
-              <div className="role-item">
-                <h3>⚙️ Admin</h3>
-                <p>Full access to all features and configurations.</p>
-              </div>
-
-              <div className="role-item">
-                <h3>👤 Guest</h3>
-                <p>Limited access. Can view but not edit settings.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </main>
-    </div>
+        <dl className="data-list">
+          <dt>Owner</dt>
+          <dd>Full system access. Can manage users and assign roles.</dd>
+          <dt>Admin</dt>
+          <dd>Full access to all features and configurations.</dd>
+          <dt>Guest</dt>
+          <dd>Limited access. Can view but not edit settings.</dd>
+        </dl>
+      </section>
+    </main>
   )
 }

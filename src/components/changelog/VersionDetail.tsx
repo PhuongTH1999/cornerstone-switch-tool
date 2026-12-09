@@ -51,9 +51,9 @@ export default function VersionDetail({ item, packageName, packageLabel, isLates
       <div className="changelog-detail-nav">
         <button type="button" className="changelog-refresh" onClick={onBack}>← Tất cả version</button>
         <div className="changelog-detail-actions">
-          <button type="button" className="changelog-refresh" onClick={copyLink}>{copied ? '✓ Đã sao chép link' : '🔗 Sao chép link'}</button>
+          <button type="button" className="changelog-refresh" onClick={copyLink}>{copied ? 'Đã sao chép link' : 'Sao chép link'}</button>
           {!editing && (
-            <button type="button" className="release-form-save" onClick={() => setEditing(true)}>✏️ Chỉnh sửa</button>
+            <button type="button" className="release-form-save" onClick={() => setEditing(true)}>Chỉnh sửa</button>
           )}
         </div>
       </div>

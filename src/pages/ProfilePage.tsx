@@ -21,128 +21,72 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="profile-container">
+    <main className="page page-narrow profile">
+      <header className="page-header">
+        <h1 className="page-title">My profile</h1>
+        <p className="page-lead">Manage your account settings.</p>
+      </header>
 
-      <main className="profile-content">
-        <div className="profile-header">
-          <h1>My Profile</h1>
-          <p className="subtitle">Manage your account settings</p>
+      <section className="section" aria-labelledby="profile-account">
+        <div className="section-head">
+          <h2 id="profile-account" className="section-title">Account information</h2>
+          {!isEditing && <button type="button" className="btn btn-outline btn-sm" onClick={() => setIsEditing(true)}>Edit</button>}
         </div>
 
-        <div className="profile-grid">
-          {/* Profile Card */}
-          <div className="profile-card">
-            <div className="card-header">
-              <h2>Account Information</h2>
-              {!isEditing && (
-                <button
-                  className="btn btn-outline"
-                  onClick={() => setIsEditing(true)}
-                >
-                  ✏️ Edit
-                </button>
-              )}
+        {isEditing ? (
+          <form className="panel form-stack" onSubmit={(event) => { event.preventDefault(); handleSave() }}>
+            <div className="form-group">
+              <label htmlFor="profile-id">User ID</label>
+              <input id="profile-id" type="text" value={user?.id} disabled />
             </div>
-
-            {isEditing ? (
-              <form className="profile-form">
-                <div className="form-group">
-                  <label>User ID</label>
-                  <input type="text" value={user?.id} disabled className="form-input-disabled" />
-                </div>
-
-                <div className="form-group">
-                  <label>Username</label>
-                  <input
-                    type="text"
-                    name="username"
-                    value={formData.username}
-                    onChange={handleInputChange}
-                    className="form-input"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>Email</label>
-                  <input
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleInputChange}
-                    className="form-input"
-                  />
-                </div>
-
-                <div className="form-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={handleSave}
-                  >
-                    Save Changes
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => setIsEditing(false)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="profile-info">
-                <div className="info-row">
-                  <span className="info-label">User ID:</span>
-                  <span className="info-value">{user?.id}</span>
-                </div>
-                <div className="info-row">
-                  <span className="info-label">Username:</span>
-                  <span className="info-value">{user?.username}</span>
-                </div>
-                <div className="info-row">
-                  <span className="info-label">Email:</span>
-                  <span className="info-value">{user?.email}</span>
-                </div>
-                <div className="info-row">
-                  <span className="info-label">Role:</span>
-                  <span className={`badge badge-${user?.role}`}>{user?.role}</span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Security Card */}
-          <div className="profile-card">
-            <div className="card-header">
-              <h2>Security</h2>
+            <div className="form-group">
+              <label htmlFor="profile-username">Username</label>
+              <input id="profile-username" type="text" name="username" value={formData.username} onChange={handleInputChange} />
             </div>
-
-            <div className="security-section">
-              <div className="security-item">
-                <div className="security-info">
-                  <h3>Password</h3>
-                  <p>Change your password regularly to keep your account secure</p>
-                </div>
-                <button className="btn btn-outline" disabled>
-                  Change Password (Soon)
-                </button>
-              </div>
-
-              <div className="security-item">
-                <div className="security-info">
-                  <h3>Active Sessions</h3>
-                  <p>Manage your active login sessions</p>
-                </div>
-                <button className="btn btn-outline" disabled>
-                  View Sessions (Soon)
-                </button>
-              </div>
+            <div className="form-group">
+              <label htmlFor="profile-email">Email</label>
+              <input id="profile-email" type="email" name="email" value={formData.email} onChange={handleInputChange} />
             </div>
-          </div>
+            <div className="form-actions">
+              <button type="submit" className="btn btn-primary">Save changes</button>
+              <button type="button" className="btn btn-ghost" onClick={() => setIsEditing(false)}>Cancel</button>
+            </div>
+          </form>
+        ) : (
+          <dl className="data-list panel">
+            <dt>User ID</dt>
+            <dd className="mono">{user?.id}</dd>
+            <dt>Username</dt>
+            <dd>{user?.username}</dd>
+            <dt>Email</dt>
+            <dd>{user?.email}</dd>
+            <dt>Role</dt>
+            <dd><span className={`badge badge-${user?.role}`}>{user?.role}</span></dd>
+          </dl>
+        )}
+      </section>
 
+      <section className="section" aria-labelledby="profile-security">
+        <div className="section-head">
+          <h2 id="profile-security" className="section-title">Security</h2>
         </div>
-      </main>
-    </div>
+        <ul className="panel security-list">
+          <li>
+            <div>
+              <h3>Password</h3>
+              <p>Change your password regularly to keep your account secure.</p>
+            </div>
+            <span className="tag">Coming soon</span>
+          </li>
+          <li>
+            <div>
+              <h3>Active sessions</h3>
+              <p>See and sign out of your active sessions.</p>
+            </div>
+            <span className="tag">Coming soon</span>
+          </li>
+        </ul>
+      </section>
+    </main>
   )
 }

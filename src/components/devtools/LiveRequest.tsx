@@ -9,7 +9,7 @@ const CALL_TIMEOUT_MS = 15_000
 
 interface Props {
   /** Response (đã che dữ liệu nhạy cảm) để đưa vào editor, kèm ref_id đã dùng */
-  onResponse: (text: string, refId: string, meta: { env: LiveForm['env']; appVersion: string }) => void
+  onResponse: (text: string, refId: string, meta: { env: LiveForm['env']; appVersion: string; deviceOs: LiveForm['device_os'] }) => void
 }
 
 interface Outcome {
@@ -49,12 +49,22 @@ export default function LiveRequest({ onResponse }: Props) {
   }, [form])
 
   const set = <K extends keyof LiveForm>(key: K, value: LiveForm[K]) => setForm(prev => ({ ...prev, [key]: value }))
-  const field = (key: 'userID' | 'agent_id' | 'ref_id' | 'service_id' | 'app_code' | 'app_version' | 'lang' | 'skipFirstLoadTypes', label: string, hint?: string, placeholder?: string) => (
+  const field = (key: 'userID' | 'agent_id' | 'ref_id' | 'service_id' | 'app_code' | 'app_version' | 'lang' | 'skipFirstLoadTypes', label: string, opts: { required?: boolean; hint?: string; placeholder?: string } = {}) => (
     <label className="dev-field">
-      <span>{label}</span>
-      <input value={form[key]} onChange={e => set(key, e.target.value)} spellCheck={false} autoComplete="off" placeholder={placeholder} />
-      {hint && <small>{hint}</small>}
+      <span className="dev-label">{label}{opts.required && <span className="dev-required" aria-hidden="true">*</span>}</span>
+      <input value={form[key]} onChange={e => set(key, e.target.value)} spellCheck={false} autoComplete="off" placeholder={opts.placeholder} required={opts.required} />
+      {opts.hint && <span className="dev-hint">{opts.hint}</span>}
     </label>
+  )
+  const segment = <K extends 'env' | 'device_os'>(key: K, label: string, options: [LiveForm[K], string][]) => (
+    <div className="dev-field">
+      <span className="dev-label" id={`live-${key}`}>{label}</span>
+      <div className="segmented" role="group" aria-labelledby={`live-${key}`}>
+        {options.map(([value, text]) => (
+          <button key={value} type="button" aria-pressed={form[key] === value} onClick={() => set(key, value)}>{text}</button>
+        ))}
+      </div>
+    </div>
   )
 
   const clearSaved = () => {
@@ -88,80 +98,93 @@ export default function LiveRequest({ onResponse }: Props) {
       const outcomeOf = classifyProxyResponse(response.status, text)
       if (outcomeOf.kind === 'ok') {
         const masked = maskText(text)
-        onResponse(masked ? masked.text : JSON.stringify(outcomeOf.json, null, 2), form.ref_id.trim(), { env: form.env, appVersion: form.app_version.trim() })
-        setOutcome({ status: response.status, ms, hint: emptyLayoutHint(built.body, outcomeOf.json) ?? undefined, note: masked ? `Đã che ${masked.paths.length} giá trị nhạy cảm trong response.` : undefined })
+        onResponse(masked ? masked.text : JSON.stringify(outcomeOf.json, null, 2), form.ref_id.trim(), { env: form.env, appVersion: form.app_version.trim(), deviceOs: form.device_os })
+        setOutcome({ status: response.status, ms, hint: emptyLayoutHint(built.body, outcomeOf.json) ?? undefined, note: masked ? `Đã che ${masked.paths.length} giá trị nhạy cảm.` : undefined })
       } else {
         setOutcome({ status: response.status, ms, error: outcomeOf.message })
       }
     } catch (err) {
       const aborted = (err as Error).name === 'AbortError'
-      setOutcome({ ms: Math.round(performance.now() - started), error: aborted ? `Quá ${CALL_TIMEOUT_MS / 1000} giây không có phản hồi.` : 'Không gọi được /cns-layout (server dev/Vercel có chạy không?).' })
+      setOutcome({ ms: Math.round(performance.now() - started), error: aborted ? `Quá ${CALL_TIMEOUT_MS / 1000} giây không có phản hồi.` : 'Không gọi được /cns-layout. Server dev hoặc Vercel có đang chạy không?' })
     } finally {
       clearTimeout(timer)
       setBusy(false)
     }
   }
 
-  return (
-    <details className="dev-live" open>
-      <summary>Gọi API layout (staging / dev)</summary>
-      <p className="dev-muted">
-        Gọi qua proxy của tool (<code>{CNS_PROXY_PATH}</code>); production bị chặn. Form nhớ mọi trường trong trình duyệt này, trừ <code>ref_id</code> và <code>service_id</code>.
-      </p>
+  const warning = preCallWarning(form)
 
-      <label className="dev-field">
-        <span>Dán curl</span>
-        <textarea value={curl} onChange={e => setCurl(e.target.value)} rows={3} spellCheck={false} autoComplete="off" placeholder="curl 'https://m.mservice.io/...' -H 'env: staging' --data-raw '{...}'" />
-      </label>
-      <div className="dev-actions">
-        <button className="dev-btn" onClick={applyCurl} disabled={curl.trim() === ''}>Điền form từ curl</button>
+  return (
+    <div className="dev-live">
+      <details className="dev-inline-disclosure top">
+        <summary>Điền nhanh từ lệnh curl</summary>
+        <div className="dev-inline-body">
+          <label className="dev-field">
+            <span className="dev-label">Dán curl</span>
+            <textarea value={curl} onChange={e => setCurl(e.target.value)} rows={3} spellCheck={false} autoComplete="off" placeholder="curl 'https://m.mservice.io/...' -H 'env: staging' --data-raw '{...}'" />
+            <span className="dev-hint">Tool đọc các trường rồi xoá curl khỏi ô này ngay, vì curl có chứa session.</span>
+          </label>
+          <div className="dev-form-actions">
+            <button type="button" className="btn btn-outline btn-sm" onClick={applyCurl} disabled={curl.trim() === ''}>Điền form</button>
+          </div>
+          {curlWarnings.map((w, i) => <p key={i} className="dev-msg warn">{w}</p>)}
+        </div>
+      </details>
+
+      <div className="dev-segment-row">
+        {segment('env', 'Môi trường', [['staging', 'Staging'], ['dev', 'Dev']])}
+        {segment('device_os', 'Hệ điều hành', [['ANDROID', 'Android'], ['IOS', 'iOS']])}
       </div>
-      {curlWarnings.map((w, i) => <p key={i} className="dev-warning warn">{w}</p>)}
 
       <div className="dev-grid">
-        <label className="dev-field">
-          <span>env</span>
-          <select value={form.env} onChange={e => set('env', e.target.value as LiveForm['env'])}><option value="staging">staging</option><option value="dev">dev</option></select>
-        </label>
-        {field('ref_id', 'ref_id *')}
-        {field('service_id', 'service_id', 'Luôn được gửi; để trống thì gửi chuỗi rỗng.', 'để trống = ""')}
-        {field('app_version', 'app_version *', 'Số nguyên, ví dụ 50401')}
-        {field('app_code', 'app_code', 'Ví dụ 5.4.1')}
-        <label className="dev-field">
-          <span>device_os</span>
-          <select value={form.device_os} onChange={e => set('device_os', e.target.value as LiveForm['device_os'])}><option value="ANDROID">ANDROID</option><option value="IOS">IOS</option></select>
-        </label>
-        <label className="dev-field">
-          <span>devicePerformance</span>
-          <select value={form.devicePerformance} onChange={e => set('devicePerformance', e.target.value as LiveForm['devicePerformance'])}><option value="high-end">high-end</option><option value="low-end">low-end</option></select>
-        </label>
-        {field('lang', 'lang')}
-        {field('skipFirstLoadTypes', 'skipFirstLoadTypes', 'Phân tách bằng dấu phẩy, ví dụ popup')}
-        {field('userID', 'userID')}
-        {field('agent_id', 'agent_id')}
-        <label className="dev-field">
-          <span>session</span>
-          <input type="password" name="cns-live-session" value={form.session} onChange={e => set('session', e.target.value)} autoComplete="off" spellCheck={false} />
-          <small>Session được lưu trong trình duyệt này (localStorage) để tiện test; chỉ dùng session staging/dev, bấm Xoá khi dùng máy chung.</small>
-        </label>
+        {field('ref_id', 'ref_id', { required: true, placeholder: 'AllServiceScreen' })}
+        {field('app_version', 'app_version', { required: true, hint: 'Build number, ví dụ 50401', placeholder: '50401' })}
+        {field('app_code', 'app_code', { hint: 'Version app, ví dụ 5.4.1' })}
+        {field('service_id', 'service_id', { hint: 'Để trống thì gửi chuỗi rỗng.' })}
       </div>
 
-      <div className="dev-actions">
-        <button className="dev-btn active" onClick={call} disabled={busy}>{busy ? 'Đang gọi...' : 'Gọi API'}</button>
-        <button className="dev-btn" onClick={() => { setForm(emptyLiveForm()); setOutcome(null); setCurlWarnings([]) }}>Đặt lại</button>
-        <button className="dev-btn" onClick={clearSaved}>Xoá dữ liệu đã lưu</button>
-      </div>
+      <fieldset className="dev-fieldset">
+        <legend>Tài khoản test</legend>
+        <span className="dev-hint">Lưu trên trình duyệt này để khỏi nhập lại. Chỉ dùng tài khoản staging hoặc dev.</span>
+        <div className="dev-grid">
+          {field('userID', 'userID')}
+          {field('agent_id', 'agent_id', { hint: 'Thiếu thì API trả lazy_loads rỗng.' })}
+          <label className="dev-field span-2">
+            <span className="dev-label">session</span>
+            <input type="password" name="cns-live-session" value={form.session} onChange={e => set('session', e.target.value)} autoComplete="off" spellCheck={false} />
+          </label>
+        </div>
+      </fieldset>
 
-      {preCallWarning(form) && <p className="dev-warning warn">{preCallWarning(form)}</p>}
+      <details className="dev-inline-disclosure">
+        <summary>Tuỳ chọn khác</summary>
+        <div className="dev-inline-body dev-grid">
+          <label className="dev-field">
+            <span className="dev-label">devicePerformance</span>
+            <select value={form.devicePerformance} onChange={e => set('devicePerformance', e.target.value as LiveForm['devicePerformance'])}><option value="high-end">high-end</option><option value="low-end">low-end</option></select>
+          </label>
+          {field('lang', 'lang')}
+          {field('skipFirstLoadTypes', 'skipFirstLoadTypes', { hint: 'Phân tách bằng dấu phẩy, ví dụ popup' })}
+        </div>
+      </details>
+
+      {warning && <p className="dev-msg warn">{warning}</p>}
+
+      <div className="dev-form-actions">
+        <button type="button" className="btn btn-primary" onClick={call} disabled={busy}>{busy ? 'Đang gọi…' : 'Gọi API'}</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setForm(emptyLiveForm()); setOutcome(null); setCurlWarnings([]) }}>Đặt lại form</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={clearSaved}>Quên tài khoản đã lưu</button>
+        <span className="dev-hint">Qua proxy <code>{CNS_PROXY_PATH}</code>. Production bị chặn.</span>
+      </div>
 
       {outcome && (
-        <p className={`dev-warning ${outcome.error ? 'error' : 'info'}`}>
-          {outcome.status !== undefined && <>HTTP <b>{outcome.status}</b> · </>}
-          {outcome.ms !== undefined && <>{outcome.ms} ms · </>}
-          {outcome.error ?? 'OK, response đã vào editor và được phân tích.'} {outcome.note}
-        </p>
+        <div className="dev-status" role="status">
+          {outcome.status !== undefined && <span className={`tag ${outcome.error ? 'tag-danger' : 'tag-success'}`}>HTTP {outcome.status}</span>}
+          {outcome.ms !== undefined && <span className="dev-hint">{outcome.ms} ms</span>}
+          <span>{outcome.error ?? 'Đã nhận response. Kết quả ở bên phải.'} {outcome.note}</span>
+        </div>
       )}
-      {outcome?.hint && <p className="dev-warning warn">{outcome.hint}</p>}
-    </details>
+      {outcome?.hint && <p className="dev-msg warn">{outcome.hint}</p>}
+    </div>
   )
 }

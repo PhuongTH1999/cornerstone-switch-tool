@@ -1,11 +1,16 @@
 import { request } from '../lib/http'
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import JSZip from 'jszip'
 import '../styles/tools.scss'
 
 type Flow = 'native' | 'rn'
 type Filter = 'all' | Flow | 'ios' | 'android'
+type Tab = 'rules' | 'json' | 'plugin'
+
+const TABS: [Tab, string][] = [['rules', 'Switch rules'], ['json', 'JSON config'], ['plugin', 'Plugin config']]
+const isTab = (value: string | null): value is Tab => TABS.some(([id]) => id === value)
 
 interface FlowRule {
   id: string
@@ -80,7 +85,10 @@ function downloadJson(data: object) {
 }
 
 export default function ToolsPage() {
-  const [activeTab, setActiveTab] = useState<'rules' | 'json' | 'plugin'>('rules')
+  const [params, setParams] = useSearchParams()
+  const tabParam = params.get('tab')
+  const activeTab: Tab = isTab(tabParam) ? tabParam : 'rules'
+  const setActiveTab = (tab: Tab) => setParams(tab === 'rules' ? {} : { tab })
   const [globalFlow, setGlobalFlow] = useState<Flow>('native')
   const [rules, setRules] = useState<FlowRule[]>(initialRules)
   const [filter, setFilter] = useState<Filter>('all')
@@ -103,6 +111,13 @@ export default function ToolsPage() {
       if (saved?.globalDefaultFlow === 'native' || saved?.globalDefaultFlow === 'rn') setGlobalFlow(saved.globalDefaultFlow)
     } catch { /* Ignore malformed local state and use defaults. */ }
   }, [])
+
+  // Status messages close by themselves after a few seconds.
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(''), 3500)
+    return () => window.clearTimeout(timer)
+  }, [message])
 
   useEffect(() => {
     localStorage.setItem('cornerstone-flow-state', JSON.stringify({ globalDefaultFlow: globalFlow, rules }))
@@ -184,33 +199,142 @@ export default function ToolsPage() {
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Plugin export failed') }
   }
 
+  const countOf = (predicate: (rule: FlowRule) => boolean) => rules.filter(predicate).length
+  const filterLabel: Record<Filter, string> = { all: 'All', rn: 'RN fallback', native: 'Native override', ios: 'iOS', android: 'Android' }
+
   return (
-    <main className="tools-page">
-      <header className="tools-header">
-        <div><span className="eyebrow">Cornerstone / Workspace</span><h1>Flow tools</h1><p>Control native and React Native delivery rules from one focused workspace.</p></div>
-        <div className={`active-flow active-flow-${globalFlow}`}><span className="status-dot" />{globalFlow === 'native' ? 'Native active' : 'React Native active'}</div>
+    <main className="page tools-page">
+      <header className="page-header">
+        <h1 className="page-title">Flow tools</h1>
+        <p className="page-lead">Control native and React Native delivery rules in one place.</p>
       </header>
 
-      <section className="flow-banner"><div><span className="banner-label">Global default flow</span><span className="banner-hint">Used when no rule matches the request.</span></div><div className="flow-switch" role="group" aria-label="Global default flow"><button className={globalFlow === 'native' ? 'selected' : ''} onClick={() => setGlobalFlow('native')}>Native</button><button className={globalFlow === 'rn' ? 'selected' : ''} onClick={() => setGlobalFlow('rn')}>React Native</button></div></section>
+      <section className="panel flow-banner" aria-labelledby="global-flow-label">
+        <div>
+          <h2 id="global-flow-label" className="banner-label">Global default flow</h2>
+          <p className="banner-hint">Used when no rule matches the request.</p>
+        </div>
+        <div className="segmented" role="group" aria-labelledby="global-flow-label">
+          <button type="button" aria-pressed={globalFlow === 'native'} onClick={() => setGlobalFlow('native')}>Native</button>
+          <button type="button" aria-pressed={globalFlow === 'rn'} onClick={() => setGlobalFlow('rn')}>React Native</button>
+        </div>
+      </section>
 
-      <nav className="tools-tabs" aria-label="Flow tools">{([['rules', 'Switch rules'], ['json', 'JSON config'], ['plugin', 'Plugin config']] as const).map(([id, label]) => <button key={id} className={activeTab === id ? 'active' : ''} onClick={() => setActiveTab(id)}>{label}</button>)}</nav>
+      <nav className="tabs" aria-label="Flow tools">
+        {TABS.map(([id, label]) => <button key={id} type="button" className={activeTab === id ? 'active' : ''} aria-current={activeTab === id ? 'page' : undefined} onClick={() => setActiveTab(id)}>{label}</button>)}
+      </nav>
 
-      {activeTab === 'rules' && <section className="tools-panel">
-        <div className="panel-heading"><div><span className="eyebrow">Routing policy</span><h2>Switch rules</h2></div><div className="panel-actions"><button className="btn btn-ghost" onClick={() => setShowSimulator((current) => !current)}>Simulator</button><button className="btn btn-ghost" onClick={() => importInput.current?.click()}>Import</button><input ref={importInput} hidden type="file" accept=".json,application/json" onChange={importConfig} /><button className="btn btn-primary" onClick={() => { setEditingId(null); setForm(emptyRule); setShowForm((current) => !current) }}>{showForm ? 'Close form' : '+ Add rule'}</button></div></div>
-        <div className="stats-bar"><div><strong className="native-count">{rules.filter((rule) => rule.enabled && rule.flow === 'native').length}</strong><span>Native override</span></div><div><strong className="rn-count">{rules.filter((rule) => rule.enabled && rule.flow === 'rn').length}</strong><span>RN fallback</span></div><div><strong>{rules.filter((rule) => !rule.enabled).length}</strong><span>Disabled</span></div><div><strong>{rules.length}</strong><span>Total rules</span></div></div>
-        <div className="rules-toolbar"><div className="filter-group">{(['all', 'rn', 'native', 'ios', 'android'] as Filter[]).map((item) => <button key={item} className={filter === item ? 'active' : ''} onClick={() => setFilter(item)}>{item === 'rn' ? 'RN fallback' : item === 'all' ? 'All rules' : item === 'native' ? 'Native override' : item}</button>)}</div><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search device, refId..." aria-label="Search rules" /></div>
+      {activeTab === 'rules' && <section className="tools-section" aria-labelledby="rules-title">
+        <div className="section-head">
+          <div>
+            <h2 id="rules-title" className="section-title">Switch rules</h2>
+            <p className="rules-summary">
+              {rules.length} rules · {countOf((rule) => rule.enabled && rule.flow === 'native')} native override · {countOf((rule) => rule.enabled && rule.flow === 'rn')} RN fallback · {countOf((rule) => !rule.enabled)} disabled
+            </p>
+          </div>
+          <div className="panel-actions">
+            <button type="button" className="btn btn-ghost" aria-expanded={showSimulator} onClick={() => setShowSimulator((current) => !current)}>Simulator</button>
+            <button type="button" className="btn btn-ghost" onClick={() => importInput.current?.click()}>Import</button>
+            <input ref={importInput} hidden type="file" accept=".json,application/json" onChange={importConfig} />
+            <button type="button" className="btn btn-primary" aria-expanded={showForm} onClick={() => { setEditingId(null); setForm(emptyRule); setShowForm((current) => !current) }}>{showForm ? 'Close form' : 'Add rule'}</button>
+          </div>
+        </div>
 
-        {showForm && <form className="rule-form" onSubmit={addRule}><div className="form-grid"><label>Platform<select value={form.platform} onChange={(event) => updateForm('platform', event.target.value)}><option value="">Any platform</option><option value="ios">iOS</option><option value="android">Android</option></select></label><label>Platform version<input value={form.platformVersion} onChange={(event) => updateForm('platformVersion', event.target.value)} placeholder=">= 17.0" /></label><label>Package version<input value={form.packageVersion} onChange={(event) => updateForm('packageVersion', event.target.value)} placeholder="2.0.0-2.5.0" /></label><label>Device model<input value={form.device} onChange={(event) => updateForm('device', event.target.value)} placeholder="iPhone 14, Pixel 7" /></label><label>refId<input value={form.refId} onChange={(event) => updateForm('refId', event.target.value)} placeholder="ref_checkout_v2" /></label><label>blockId<input value={form.blockId} onChange={(event) => updateForm('blockId', event.target.value)} placeholder="block_001" /></label></div><div className="form-footer"><div className="flow-switch"><button type="button" className={form.flow === 'native' ? 'selected' : ''} onClick={() => updateForm('flow', 'native')}>Native</button><button type="button" className={form.flow === 'rn' ? 'selected' : ''} onClick={() => updateForm('flow', 'rn')}>React Native</button></div><input value={form.note} onChange={(event) => updateForm('note', event.target.value)} placeholder="Optional note" /><button className="btn btn-primary">Save rule</button></div></form>}
+        {showForm && <form className="panel rule-form" onSubmit={addRule}>
+          <h3 className="form-title">{editingId ? 'Edit rule' : 'New rule'}</h3>
+          <div className="form-grid">
+            <label className="field"><span className="field-label">Platform</span><select value={form.platform} onChange={(event) => updateForm('platform', event.target.value)}><option value="">Any platform</option><option value="ios">iOS</option><option value="android">Android</option></select></label>
+            <label className="field"><span className="field-label">Platform version</span><input value={form.platformVersion} onChange={(event) => updateForm('platformVersion', event.target.value)} placeholder=">= 17.0" /></label>
+            <label className="field"><span className="field-label">Package version</span><input value={form.packageVersion} onChange={(event) => updateForm('packageVersion', event.target.value)} placeholder="2.0.0-2.5.0" /></label>
+            <label className="field"><span className="field-label">Device model</span><input value={form.device} onChange={(event) => updateForm('device', event.target.value)} placeholder="iPhone 14, Pixel 7" /></label>
+            <label className="field"><span className="field-label">refId</span><input value={form.refId} onChange={(event) => updateForm('refId', event.target.value)} placeholder="ref_checkout_v2" /></label>
+            <label className="field"><span className="field-label">blockId</span><input value={form.blockId} onChange={(event) => updateForm('blockId', event.target.value)} placeholder="block_001" /></label>
+          </div>
+          <div className="form-footer">
+            <div className="field">
+              <span className="field-label" id="rule-flow-label">Flow</span>
+              <div className="segmented" role="group" aria-labelledby="rule-flow-label">
+                <button type="button" aria-pressed={form.flow === 'native'} onClick={() => updateForm('flow', 'native')}>Native</button>
+                <button type="button" aria-pressed={form.flow === 'rn'} onClick={() => updateForm('flow', 'rn')}>React Native</button>
+              </div>
+            </div>
+            <label className="field form-note"><span className="field-label">Note</span><input value={form.note} onChange={(event) => updateForm('note', event.target.value)} placeholder="Optional" /></label>
+            <button className="btn btn-primary">Save rule</button>
+          </div>
+        </form>}
 
-        {showSimulator && <form className="simulator" onSubmit={runSimulator}><div><span className="eyebrow">Runtime check</span><h3>Simulate a request</h3></div><div className="form-grid"><label>Platform<select value={simulator.platform} onChange={(event) => setSimulator({ ...simulator, platform: event.target.value as SimulatorInput['platform'] })}><option value="">Any</option><option value="ios">iOS</option><option value="android">Android</option></select></label><label>OS version<input value={simulator.platformVersion} onChange={(event) => setSimulator({ ...simulator, platformVersion: event.target.value })} placeholder="17.2" /></label><label>Package version<input value={simulator.packageVersion} onChange={(event) => setSimulator({ ...simulator, packageVersion: event.target.value })} placeholder="2.2.0" /></label><label>Device<input value={simulator.device} onChange={(event) => setSimulator({ ...simulator, device: event.target.value })} placeholder="Pixel 6" /></label><label>refId<input value={simulator.refId} onChange={(event) => setSimulator({ ...simulator, refId: event.target.value })} placeholder="ref_checkout" /></label><label>blockId<input value={simulator.blockId} onChange={(event) => setSimulator({ ...simulator, blockId: event.target.value })} placeholder="block_002" /></label></div><button className="btn btn-primary">Run simulation</button>{simulatorResult && <strong className="simulator-result">Result: {simulatorResult}</strong>}</form>}
+        {showSimulator && <form className="panel simulator" onSubmit={runSimulator}>
+          <div>
+            <h3 className="form-title">Simulate a request</h3>
+            <p className="banner-hint">Find which flow a request with these values would get.</p>
+          </div>
+          <div className="form-grid">
+            <label className="field"><span className="field-label">Platform</span><select value={simulator.platform} onChange={(event) => setSimulator({ ...simulator, platform: event.target.value as SimulatorInput['platform'] })}><option value="">Any</option><option value="ios">iOS</option><option value="android">Android</option></select></label>
+            <label className="field"><span className="field-label">OS version</span><input value={simulator.platformVersion} onChange={(event) => setSimulator({ ...simulator, platformVersion: event.target.value })} placeholder="17.2" /></label>
+            <label className="field"><span className="field-label">Package version</span><input value={simulator.packageVersion} onChange={(event) => setSimulator({ ...simulator, packageVersion: event.target.value })} placeholder="2.2.0" /></label>
+            <label className="field"><span className="field-label">Device</span><input value={simulator.device} onChange={(event) => setSimulator({ ...simulator, device: event.target.value })} placeholder="Pixel 6" /></label>
+            <label className="field"><span className="field-label">refId</span><input value={simulator.refId} onChange={(event) => setSimulator({ ...simulator, refId: event.target.value })} placeholder="ref_checkout" /></label>
+            <label className="field"><span className="field-label">blockId</span><input value={simulator.blockId} onChange={(event) => setSimulator({ ...simulator, blockId: event.target.value })} placeholder="block_002" /></label>
+          </div>
+          <div className="simulator-footer">
+            <button className="btn btn-primary">Run simulation</button>
+            {simulatorResult && <p className="simulator-result" role="status">Result: <strong>{simulatorResult}</strong></p>}
+          </div>
+        </form>}
 
-        <div className="rules-list">{visibleRules.length === 0 ? <div className="empty-state">No rules match the current filters.</div> : visibleRules.map((rule) => <article className={`rule-row ${rule.enabled ? '' : 'rule-disabled'}`} key={rule.id}><div className="rule-main"><div className="rule-title"><strong>{rule.refId || 'Global match'}</strong><span className={`flow-badge flow-badge-${rule.flow}`}>{rule.flow === 'rn' ? 'React Native' : 'Native'}</span></div><p>{[rule.platform || 'Any platform', rule.device || 'Any device', rule.platformVersion && `OS ${rule.platformVersion}`, rule.packageVersion && `Package ${rule.packageVersion}`].filter(Boolean).join(' · ')} </p>{rule.note && <small>{rule.note}</small>}</div><div className="rule-meta"><code>{rule.blockId || 'any block'}</code><button className="icon-button" title={rule.enabled ? 'Disable' : 'Enable'} onClick={() => setRules((current) => current.map((item) => item.id === rule.id ? { ...item, enabled: !item.enabled } : item))}>{rule.enabled ? 'Ⅱ' : '▶'}</button><button className="icon-button" title="Edit" onClick={() => editRule(rule)}>✎</button><button className="icon-button" aria-label={`Delete ${rule.refId || 'rule'}`} onClick={() => setRules((current) => current.filter((item) => item.id !== rule.id))}>×</button></div></article>)}</div>
+        <div className="rules-toolbar">
+          <div className="filter-group" role="group" aria-label="Filter rules">
+            {(['all', 'rn', 'native', 'ios', 'android'] as Filter[]).map((item) => <button key={item} type="button" aria-pressed={filter === item} onClick={() => setFilter(item)}>{filterLabel[item]}</button>)}
+          </div>
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search device, refId…" aria-label="Search rules" />
+        </div>
+
+        <div className="panel rules-list">
+          {visibleRules.length === 0 ? <p className="empty-state">No rules match the current filters.</p> : visibleRules.map((rule) => (
+            <article className={`rule-row ${rule.enabled ? '' : 'rule-disabled'}`} key={rule.id}>
+              <div className="rule-main">
+                <div className="rule-title">
+                  <strong>{rule.refId || 'Global match'}</strong>
+                  <span className={`tag ${rule.flow === 'rn' ? 'tag-warning' : 'tag-success'}`}>{rule.flow === 'rn' ? 'React Native' : 'Native'}</span>
+                  {!rule.enabled && <span className="tag">Disabled</span>}
+                </div>
+                <p>{[rule.platform || 'Any platform', rule.device || 'Any device', rule.platformVersion && `OS ${rule.platformVersion}`, rule.packageVersion && `Package ${rule.packageVersion}`].filter(Boolean).join(' · ')} · <code>{rule.blockId || 'any block'}</code></p>
+                {rule.note && <small>{rule.note}</small>}
+              </div>
+              <div className="rule-actions">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRules((current) => current.map((item) => item.id === rule.id ? { ...item, enabled: !item.enabled } : item))}>{rule.enabled ? 'Disable' : 'Enable'}</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => editRule(rule)}>Edit</button>
+                <button type="button" className="btn btn-ghost btn-sm rule-delete" aria-label={`Delete ${rule.refId || 'rule'}`} onClick={() => setRules((current) => current.filter((item) => item.id !== rule.id))}>Delete</button>
+              </div>
+            </article>
+          ))}
+        </div>
       </section>}
 
-      {activeTab === 'json' && <section className="tools-panel"><div className="panel-heading"><div><span className="eyebrow">Exportable state</span><h2>JSON config</h2></div><div className="panel-actions"><button className="btn btn-ghost" onClick={copyConfig}>Copy JSON</button><button className="btn btn-primary" onClick={downloadConfig}>Download</button></div></div><pre className="json-output">{JSON.stringify(config, null, 2)}</pre></section>}
+      {activeTab === 'json' && <section className="tools-section" aria-labelledby="json-title">
+        <div className="section-head">
+          <div>
+            <h2 id="json-title" className="section-title">JSON config</h2>
+            <p className="rules-summary">Generated from the enabled rules and the global default flow.</p>
+          </div>
+          <div className="panel-actions">
+            <button type="button" className="btn btn-outline" onClick={copyConfig}>Copy JSON</button>
+            <button type="button" className="btn btn-primary" onClick={downloadConfig}>Download</button>
+          </div>
+        </div>
+        <pre className="json-output">{JSON.stringify(config, null, 2)}</pre>
+      </section>}
 
-      {activeTab === 'plugin' && <section className="tools-panel plugin-panel"><span className="eyebrow">Figma integration</span><h2>Plugin config</h2><p>Package the manifest, plugin UI, compiled code, and selected flavor into a loadable ZIP.</p><label>Platform flavor<select value={pluginFlavor} onChange={(event) => setPluginFlavor(event.target.value)}><option value="marketing_sdui">Marketing Platform - SDUI Native</option><option value="promotion_rn">Promotion Hub - React Native</option></select></label><label>Notes<textarea value={pluginNotes} onChange={(event) => setPluginNotes(event.target.value)} placeholder="Campaign Spring 2026" /></label><button className="btn btn-primary" onClick={exportPlugin}>Download plugin ZIP</button></section>}
-      {message && <div className="tools-toast" role="status">{message}</div>}
+      {activeTab === 'plugin' && <section className="tools-section plugin-panel" aria-labelledby="plugin-title">
+        <h2 id="plugin-title" className="section-title">Plugin config</h2>
+        <p className="rules-summary">Package the manifest, plugin UI, compiled code and the selected flavor into a ZIP you can load in Figma.</p>
+        <div className="panel form-stack plugin-form">
+          <label className="field"><span className="field-label">Platform flavor</span><select value={pluginFlavor} onChange={(event) => setPluginFlavor(event.target.value)}><option value="marketing_sdui">Marketing Platform - SDUI Native</option><option value="promotion_rn">Promotion Hub - React Native</option></select></label>
+          <label className="field"><span className="field-label">Notes</span><textarea value={pluginNotes} onChange={(event) => setPluginNotes(event.target.value)} placeholder="Campaign Spring 2026" rows={3} /></label>
+          <div><button type="button" className="btn btn-primary" onClick={exportPlugin}>Download plugin ZIP</button></div>
+        </div>
+      </section>}
+      {message && <div className="toast" role="status">{message}</div>}
     </main>
   )
 }

@@ -43,7 +43,7 @@ export default function ChangelogView() {
     return (
       <div className="changelog-error">
         {switcher}
-        <p>❌ Không tải được changelog: {error}</p>
+        <p>Không tải được changelog: {error}</p>
         <button className="changelog-refresh" onClick={reload}>
           Thử lại
         </button>

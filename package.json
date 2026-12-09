@@ -1,7 +1,7 @@
 {
   "name": "cornerstone",
   "version": "1.0.0",
-  "description": "Cornerstone — Flow rules, SDUI builder, and Figma plugin management",
+  "description": "Cornerstone — Flow rules, dev tools, docs and Figma plugin management",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,7 +19,7 @@
   "dependencies": {
     "@milkdown/core": "^7.23.0",
     "@milkdown/ctx": "^7.23.0",
-    "@milkdown/plugin-history": "^7.23.0",
+    "@milkdown/plugin-history":"t^7.23.0",
     "@milkdown/plugin-listener": "^7.23.0",
     "@milkdown/plugin-trailing": "^7.23.0",
     "@milkdown/preset-commonmark": "^7.23.0",

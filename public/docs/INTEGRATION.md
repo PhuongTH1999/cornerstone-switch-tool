@@ -1,42 +1,17 @@
-# 📱 Tích hợp Cornerstone Native vào Mini App (React Native)
+# Tích hợp Cornerstone Native vào Mini App (React Native)
 
-> Cùng một component và cùng bộ props cho Android và iOS; package tự xử lý khác biệt giữa hai nền tảng.
-> Dành cho Mini App RN dùng package `@momo-platform/cornerstone-native` và component `CornerStoneWidget`.
-> Tích hợp từ code native (Android Compose, iOS SwiftUI) hoặc KMM: xem trang **Native / KMM**. Chưa chắc chọn hướng nào: xem **Tổng quan tích hợp**.
+Trang này dùng package `@momo-platform/cornerstone-native` và component `CornerStoneWidget`. Cùng một component và cùng bộ props cho Android và iOS; package tự xử lý khác biệt giữa hai nền tảng.
+
+- Tích hợp từ code native (Android Compose, iOS SwiftUI) hoặc KMM: xem [Native / KMM](/docs?doc=native-kmm).
+- Chưa chắc chọn hướng nào: xem [Tổng quan tích hợp](/docs?doc=integration-overview).
 
 ---
 
-## I. Thông tin chung
+## I. Trước khi bắt đầu
 
-Native view hỗ trợ các **format CNS build** (banner & widget):
-
-- **Widget** (trừ Decentralized widget)
-- **Carousel banner**
-- **Half banner**
-- **Masthead banner**
-- **Thin banner**
-- **Floating icon**
-- **POPUP**
-
-> ⚠️ **Không hỗ trợ** các format do bên thứ 3 tự build (vd: promotion widget, QLCT widget cũ).
-> Danh sách `TemplateWidgetType` trong code còn có thêm vài giá trị (xem mục III.3); format nào được hỗ trợ chính thức thì hỏi PO trước khi dùng.
-
-**Mục đích chuyển sang native:**
-
-- Tăng performance
-- Truy cập trực tiếp API hệ thống
-- Ổn định và ít crash hơn
-- Giảm thời gian load và size bundle JS
-
-**PIC hỗ trợ:**
-
-| Vai trò | Người phụ trách |
-|---------|-----------------|
-| App | `tuan.pham1`, `phuong.tran18` |
-| PO | `hien.nguyen14`, `linh.vu1` |
-| PCS | `huong.vu4`, `phuong.do2` |
-
-> 📝 Các team vui lòng điền kế hoạch tích hợp vào **Cornerstone – Features** trước khi tích hợp để team Cornerstone sắp xếp resource support theo phase.
+- **Định dạng hỗ trợ:** widget, carousel banner, half banner, masthead banner, thin banner, floating icon, popup. Danh sách đầy đủ và các định dạng **không** hỗ trợ: xem [Giới thiệu](/docs?doc=introduction). Danh sách `TemplateWidgetType` trong code có thêm vài giá trị (mục III.3); giá trị nào được hỗ trợ chính thức thì hỏi PO trước khi dùng.
+- **Đăng ký kế hoạch:** điền kế hoạch tích hợp vào bảng **Cornerstone – Features** để team Cornerstone sắp xếp người hỗ trợ theo phase.
+- **Người phụ trách:** xem mục Liên hệ trong [Giới thiệu](/docs?doc=introduction).
 
 ---
 
@@ -88,7 +63,7 @@ Mọi cấu hình nằm trong `params`; chỉ `styleContainer` và 2 callback l�
 
 | Prop | Kiểu | Bắt buộc | Mô tả |
 |------|------|:--------:|-------|
-| `params` | `ParamsTypes` | ✅ | Cấu hình (bảng bên dưới). |
+| `params` | `ParamsTypes` | Có | Cấu hình (bảng bên dưới). |
 | `styleContainer` | `StyleProp<ViewStyle>` | — | **Prop cấp ngoài, không đặt trong `params`.** Từ app build ≥ 50900, mọi margin/padding trong đây được cộng lại thành padding native (xem mục III.6). |
 | `onViewSuccess` | `(res?: DataSuccess) => void` | — | Gọi khi tải & hiển thị thành công. |
 | `onViewFailed` | `(err?: DataError) => void` | — | Gọi khi lỗi hoặc không có dữ liệu. |
@@ -157,19 +132,19 @@ Tham khảo `src/screens/DebugScreen.tsx` trong repo miniapp.
 />
 ```
 
-> ⚠️ Đừng đặt `styleContainer` bên trong `params` (có ví dụ sai kiểu này ở `HeaderScreenBanner.tsx`).
+> **Lưu ý:** đừng đặt `styleContainer` bên trong `params` (có ví dụ sai kiểu này ở `HeaderScreenBanner.tsx`).
 > `nativeUIConfig` (`cornerRadius`, `widgetUIBackground`, `spacing`) luôn được gửi sang native, JS không chặn theo version. Bản app cũ có áp dụng hay không là việc của native-widget; tài liệu cũ ghi "5.8+" nhưng chưa có nguồn xác nhận.
 
 ### 6. Khoảng cách / `styleContainer`
 
 - Mặc định, khi không truyền `styleContainer`: native tự đặt padding **12 ở cả bốn cạnh** khi `fromMiniApp = true` (riêng `masthead_banner`, và `thin_banner` có nhiều hơn một item, là 0).
-- Từ app **build ≥ 50900** (khoảng 5.9): margin và padding trong `styleContainer` được cộng theo từng cạnh và truyền sang native thành `nativeUIConfig.padding`, **thay thế** mặc định 12; cạnh không khai báo thành 0. Ví dụ `{ marginTop: 100 }` cho top = 100, ba cạnh còn lại = **0** (không còn 12). ⚠️ Chỉ cần một key margin/padding là mất mặc định 12; muốn giữ khoảng cách ở các cạnh khác thì khai báo đủ. Margin và padding được tính như nhau, tổng khoảng cách là tổng của hai loại.
+- Từ app **build ≥ 50900** (khoảng 5.9): margin và padding trong `styleContainer` được cộng theo từng cạnh và truyền sang native thành `nativeUIConfig.padding`, **thay thế** mặc định 12; cạnh không khai báo thành 0. Ví dụ `{ marginTop: 100 }` cho top = 100, ba cạnh còn lại = **0** (không còn 12). Chỉ cần một key margin/padding là mất mặc định 12; muốn giữ khoảng cách ở các cạnh khác thì khai báo đủ. Margin và padding được tính như nhau, tổng khoảng cách là tổng của hai loại.
 - Dưới build 50900: `styleContainer` chỉ là style RN thông thường của view bọc ngoài, cộng dồn lên mặc định 12 của native.
 - iOS: `thin_banner` được thêm `marginVertical: -4`.
 - `styleContainer` chỉ áp dụng sau khi native báo chiều cao > 0. `heightInt` là chiều cao tối thiểu.
 - Khoảng cách dọc giữa các item: `nativeUIConfig.spacing` (iOS mặc định 8 nếu không truyền).
 
-> ⚠️ Ngưỡng 5.9 là suy ra từ số build (50900), chưa có tài liệu chính thức. Số build là nguồn đúng. "5.8+" trong tài liệu cũ cho `nativeUIConfig` **cần product xác nhận**, đừng coi là chắc chắn.
+> **Chưa xác nhận:** ngưỡng 5.9 là suy ra từ số build (50900), chưa có tài liệu chính thức. Số build là nguồn đúng. "5.8+" trong tài liệu cũ cho `nativeUIConfig` **cần product xác nhận**, đừng coi là chắc chắn.
 
 ### 7. Masthead banner trong header JS
 
@@ -186,14 +161,14 @@ Dùng `MastheadHeaderBanner` khi banner nằm dưới header JS trong suốt, v�
 
 ---
 
-## IV. Monitoring & Metrics
+## IV. Theo dõi (monitoring)
 
 - Khi mount, component ghi log `package_version_metric` gồm `refId`, `packageVersion`, `variant` (V4/V5), `blockId`.
 - **Grafana — Cornerstone Key Metrics (E2E services):**
   https://app-graf.mservice.io/d/ff33e19b-572b-49bf-8b16-7c9f93acd844/corner-stone-key-metrics?orgId=1
 - **Grafana — Time to load** CNS native & CNS widget.
 
-> 📊 Lịch sử version xem ở tab **ChangeLog** trong Cornerstone tool.
+Lịch sử version: xem [ChangeLog](/docs?doc=changelog).
 
 ---
 

@@ -7,13 +7,15 @@ import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import SDUIDocExample from '../components/SDUIDocExample'
 import '../styles/docs.scss'
-import '../styles/sdui.scss'
+import '../styles/sdui-preview.scss'
 
 interface DocFile {
   name: string
   title: string
   path?: string
   category: string
+  /** Ai nên đọc, hiện dưới tiêu đề để người đọc biết trang có dành cho mình không */
+  audience: string
   /** Tab lấy dữ liệu từ API thay vì file markdown tĩnh */
   remote?: boolean
 }
@@ -22,15 +24,16 @@ interface DocFile {
 const ChangelogView = lazy(() => import('../components/ChangelogView'))
 
 const docFiles: DocFile[] = [
-  { name: 'introduction', title: '📖 Guides', path: 'introduction.md', category: 'Getting Started' },
-  { name: 'sdui', title: '🎨 SDUI là gì?', path: 'sdui-intro.md', category: 'Getting Started' },
-  { name: 'api', title: '🔌 APIs', path: 'api.md', category: 'Development' },
-  { name: 'integration-overview', title: '🧭 Tổng quan tích hợp', path: 'integration-overview.md', category: 'Tích hợp' },
-  { name: 'INTEGRATION', title: '📱 Mini App (RN)', path: 'INTEGRATION.md', category: 'Tích hợp' },
-  { name: 'native-kmm', title: '🧩 Native / KMM', path: 'native-kmm.md', category: 'Tích hợp' },
-  { name: 'changelog', title: '📝 ChangeLog', category: 'References', remote: true },
-  { name: 'layout-preview-contract', title: '🔗 Preview layout (contract)', path: 'layout-preview-contract.md', category: 'References' },
-  { name: 'sync-native-widget', title: '🔄 Đồng bộ tài liệu', path: 'sync-native-widget.md', category: 'References' },
+  { name: 'introduction', title: 'Giới thiệu', path: 'introduction.md', category: 'Bắt đầu', audience: 'Mọi người: PO, BU, designer, QA, dev' },
+  { name: 'sdui', title: 'SDUI là gì?', path: 'sdui-intro.md', category: 'Bắt đầu', audience: 'PO, designer, marketing, QA.' },
+  { name: 'integration-overview', title: 'Tổng quan tích hợp', path: 'integration-overview.md', category: 'Tích hợp (dev)', audience: 'Dev chuẩn bị tích hợp Cornerstone' },
+  { name: 'INTEGRATION', title: 'Mini App (RN)', path: 'INTEGRATION.md', category: 'Tích hợp (dev)', audience: 'Dev Mini App React Native' },
+  { name: 'native-kmm', title: 'Native / KMM', path: 'native-kmm.md', category: 'Tích hợp (dev)', audience: 'Dev Android, iOS, KMM. Nội dung đồng bộ từ repo native-widget' },
+  { name: 'api', title: 'API lấy layout', path: 'api.md', category: 'Tích hợp (dev)', audience: 'Dev, QA' },
+  { name: 'changelog', title: 'ChangeLog', category: 'Theo dõi version', remote: true, audience: 'Mọi team dùng Cornerstone' },
+  { name: 'release-notes', title: 'Viết release notes', path: 'release-notes.md', category: 'Theo dõi version', audience: 'Người phát hành package' },
+  { name: 'layout-preview-contract', title: 'Preview layout trên mini app', path: 'layout-preview-contract.md', category: 'Nội bộ', audience: 'Team be-platform, miniapp, momo-app, native-widget' },
+  { name: 'sync-native-widget', title: 'Đồng bộ tài liệu', path: 'sync-native-widget.md', category: 'Nội bộ', audience: 'Maintainer của tool' },
 ]
 
 const textOf = (node: ReactNode): string =>
@@ -46,6 +49,8 @@ const heading = (Tag: 'h2' | 'h3' | 'h4'): Components['h2'] =>
 
 /** Khối ```sdui trong markdown được vẽ thành preview SDUI thay vì hiện JSON */
 const markdownComponents: Components = {
+  // Tiêu đề trang đã hiện ở thanh trên (theo tên trong mục lục), bỏ H1 của file để không lặp
+  h1: () => null,
   h2: heading('h2'),
   h3: heading('h3'),
   h4: heading('h4'),
@@ -111,10 +116,10 @@ export default function DocsPage() {
     <div className="docs-container">
 
       <div className="docs-body">
-        <aside className={`docs-sidebar ${sidebarOpen ? 'open' : ''}`}>
+        <aside className={`docs-sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Mục lục tài liệu">
           <div className="docs-sidebar-header">
-            <h3>Documentation</h3>
-            <button className="sidebar-close-btn" onClick={() => setSidebarOpen(false)}>✕</button>
+            <h3>Tài liệu</h3>
+            <button type="button" className="icon-btn sidebar-close-btn" onClick={() => setSidebarOpen(false)} aria-label="Đóng mục lục">×</button>
           </div>
 
           <div className="docs-nav">
@@ -126,6 +131,7 @@ export default function DocsPage() {
                     <button
                       key={doc.name}
                       className={`docs-link ${selectedDoc === doc.name ? 'active' : ''}`}
+                      aria-current={selectedDoc === doc.name ? 'page' : undefined}
                       onClick={() => {
                         // Bấm lại tab đang mở (vd. đang xem chi tiết một version) thì về trang đầu của tab
                         if (doc.remote && doc.name === selectedDoc) setSearchParams({ doc: doc.name })
@@ -146,8 +152,11 @@ export default function DocsPage() {
 
         <main className="docs-main">
           <div className="docs-header">
-            <button className="docs-menu-btn" onClick={() => setSidebarOpen(!sidebarOpen)}>☰</button>
-            <h1>{currentDoc?.title}</h1>
+            <button type="button" className="icon-btn docs-menu-btn" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Mở mục lục" aria-expanded={sidebarOpen}>☰</button>
+            <div className="docs-heading">
+              <h1>{currentDoc?.title}</h1>
+              {currentDoc && <p className="docs-audience">Dành cho: {currentDoc.audience}</p>}
+            </div>
           </div>
 
           <div className="docs-content">
@@ -156,7 +165,7 @@ export default function DocsPage() {
                 <ChangelogView />
               </Suspense>
             ) : loading ? (
-              <div className="docs-loading">Loading...</div>
+              <div className="docs-loading" role="status">Đang tải…</div>
             ) : (
               <div className="markdown-body">
                 <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{content}</ReactMarkdown>

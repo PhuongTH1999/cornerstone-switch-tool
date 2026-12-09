@@ -1,7 +1,8 @@
-# 🔗 Preview layout trên mini app: hợp đồng giữa các team
+# Preview layout trên mini app: hợp đồng giữa các team
 
-> Dành cho các team sở hữu: **be-platform** (snapshot API), **miniapp** (màn hình preview), **momo-app** (host), **native-widget** và **cornerstone-tool**.
-> Giai đoạn 1 (đã có trong tool, **Dev Tools → Inspector → Tạo QR**): tạo snapshot và QR. Giai đoạn 2 (tài liệu này): màn hình preview trên mini app và nhánh preview ở host. **Chưa triển khai ở phía mini app và momo-app.**
+Các team liên quan: **be-platform** (snapshot API), **miniapp** (màn hình preview), **momo-app** (host), **native-widget** và **cornerstone-tool**.
+
+**Trạng thái:** giai đoạn 1 đã có trong tool (**Dev Tools → Inspector → Tạo QR**): tạo snapshot và mã QR. Giai đoạn 2 (tài liệu này) là màn hình preview trên mini app và nhánh preview ở host, **chưa triển khai** ở mini app và momo-app. Vì vậy hiện tại quét QR **chưa xem được** layout trên điện thoại.
 
 ## 1. Luồng tổng quát
 

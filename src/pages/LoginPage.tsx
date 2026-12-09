@@ -111,23 +111,23 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="login-container">
+    <main className="login-container">
       <div className="login-box">
         <div className="login-header">
-          <img src="/assets/logo.svg" alt="Cornerstone" className="login-logo" />
-          <h1>Cornerstone</h1>
-          <p className="login-subtitle">Flow Rules & SDUI Builder</p>
+          <img src="/assets/logo.svg" alt="" className="login-logo" width="48" height="48" />
+          <h1>Sign in to Cornerstone</h1>
+          <p className="login-subtitle">Flow rules, dev tools and docs for the MoMo App Team.</p>
         </div>
 
         <form onSubmit={handleSubmit} className="login-form">
-          {error && <div className="login-error">{error}</div>}
+          {error && <div className="notice notice-danger" role="alert">{error}</div>}
 
           <div className="form-group">
             <label htmlFor="username">Username</label>
             <input
               id="username"
               type="text"
-              placeholder="admin or your username"
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               disabled={isLoading}
@@ -141,7 +141,7 @@ export default function LoginPage() {
             <input
               id="password"
               type="password"
-              placeholder="••••••••"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={isLoading}
@@ -149,8 +149,8 @@ export default function LoginPage() {
             />
           </div>
 
-          <button type="submit" className="btn btn-primary login-btn" disabled={isLoading}>
-            {isLoading ? 'Signing in...' : 'Sign In'}
+          <button type="submit" className="btn btn-primary btn-lg login-btn" disabled={isLoading}>
+            {isLoading ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
 
@@ -159,34 +159,15 @@ export default function LoginPage() {
         </div>
 
         {/* Google Sign-In Button */}
-        <div
-          id="google-signin-button"
-          style={{
-            pointerEvents: isLoading ? 'none' : 'auto',
-            opacity: isLoading ? 0.6 : 1,
-            display: 'flex',
-            justifyContent: 'center',
-            minHeight: '44px',
-          }}
-        >
-          {!googleClientId && (
-            <p style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
-              (Google Client ID not configured)
-            </p>
-          )}
+        <div id="google-signin-button" className={`login-google${isLoading ? ' is-busy' : ''}`}>
+          {!googleClientId && <p className="field-hint">Google sign-in is not configured (VITE_GOOGLE_CLIENT_ID).</p>}
         </div>
+        <p className="field-hint login-google-hint">Use your @mservice.com.vn Google account.</p>
 
         <div className="login-footer">
-          <p className="text-muted">Demo Credentials:</p>
-          <p className="text-mono">
-            <strong>Username:</strong> admin <br />
-            <strong>Password:</strong> admin
-          </p>
-          <p className="text-muted" style={{ marginTop: '16px', fontSize: '12px' }}>
-            Google: Login with your Google account (@mservice.com.vn)
-          </p>
+          <p>Demo account: <code>admin</code> / <code>admin</code></p>
         </div>
       </div>
-    </div>
+    </main>
   )
 }

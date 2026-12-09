@@ -1,0 +1,19 @@
+/* SDUI preview renderer (src/renderers/sdui/preview), used by ```sdui blocks in the docs (SDUIDocExample).
+   SDUI colours come from the renderer's tokens module as CSS variables on .sdui-canvas;
+   this file only lays out the two device frames and uses the app theme. */
+.sdui-preview-canvases { display: flex; gap: 20px; align-items: flex-start; justify-content: safe center; overflow-x: auto; padding: 16px; border-radius: var(--radius); background: var(--bg-secondary); }
+.sdui-preview-device { flex: 0 0 auto; margin: 0; }
+.sdui-preview-device figcaption { margin-bottom: 6px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
+
+.sdui-canvas { position: relative; min-height: 80px; overflow: hidden; outline: 1px solid var(--sdui-canvas-border); -webkit-font-smoothing: antialiased; }
+.sdui-canvas, .sdui-canvas * { box-sizing: border-box; }
+.sdui-canvas img { max-width: none; }
+.sdui-canvas-empty { margin: 0; padding: 24px 16px; color: var(--text-muted); font-size: 13px; }
+.sdui-border { position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none; }
+.sdui-scroll { scrollbar-width: none; }
+.sdui-scroll::-webkit-scrollbar { display: none; }
+.sdui-unconfirmed { outline: 1px dashed var(--sdui-unconfirmed); outline-offset: -1px; }
+.sdui-spinner { display: inline-block; flex: 0 0 auto; border: 2px solid; border-radius: 50%; animation: sdui-spin .8s linear infinite; }
+.sdui-progress-fill { animation-name: sdui-progress-grow; animation-timing-function: ease-out; animation-fill-mode: both; }
+@keyframes sdui-spin { to { transform: rotate(360deg); } }
+@keyframes sdui-progress-grow { from { width: 0; } }

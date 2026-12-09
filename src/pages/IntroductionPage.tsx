@@ -1,395 +1,271 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { usePackageVersions } from '../hooks/usePackageVersions'
 import '../styles/introduction.scss'
-import '../styles/sdui.scss'
-import { useSDUITemplates, templateKey } from '../hooks/useSDUITemplates'
-import SDUIIcon from '../components/SDUIIcon'
+import Icon, { type IconName } from '../components/Icon'
 
-interface TemplateItem {
-  icon: string
+interface FormatItem {
   name: string
   desc: string
-  file: string | null
-  folder: string | null
+  /** Ảnh mẫu trong /assets/<folder>/<file>; không có thì chưa có ảnh xem trước */
+  file?: string
+  folder?: string
+}
+
+const METRICS_URL = 'https://app-graf.mservice.io/d/ff33e19b-572b-49bf-8b16-7c9f93acd844'
+
+const TOOLS: { to: string, icon: IconName, title: string, desc: string }[] = [
+  { to: '/docs?doc=integration-overview', icon: 'plug', title: 'Tích hợp', desc: 'Chọn cách tích hợp cho Mini App, màn hình native hoặc KMM: props, ví dụ, version tương thích.' },
+  { to: '/tools', icon: 'flow', title: 'Flow rules', desc: 'Chọn native hay React Native theo platform, thiết bị, version. Có simulator để thử.' },
+  { to: '/docs?doc=api', icon: 'json', title: 'API lấy layout', desc: 'Request mẫu và ý nghĩa từng trường khi lấy nội dung của một vị trí.' },
+  { to: '/dev-tools', icon: 'devtools', title: 'Dev Tools', desc: 'Sinh snippet tích hợp và kiểm tra vì sao một layout có hoặc không render.' },
+  { to: '/docs?doc=changelog', icon: 'history', title: 'ChangeLog', desc: 'Mỗi version thay đổi gì và service cần làm gì để nâng cấp.' },
+  { to: '/tools?tab=plugin', icon: 'plugin', title: 'Figma plugin', desc: 'Đóng gói plugin theo platform flavor thành file ZIP.' },
+]
+
+const BENEFITS: { icon: IconName, title: string, desc: string }[] = [
+  { icon: 'bolt', title: 'Tăng performance', desc: 'Render native components thay vì React Native.' },
+  { icon: 'link', title: 'Truy cập trực tiếp API', desc: 'Kết nối thẳng đến hệ thống mà không cần lớp trung gian.' },
+  { icon: 'shield', title: 'Ổn định và ít crash', desc: 'So với các giải pháp web-based.' },
+  { icon: 'package', title: 'Giảm bundle JS', desc: 'Chuyển phần rendering sang native.' },
+]
+
+const WIDGET_TYPES: FormatItem[] = [
+  { name: 'Collection Block', desc: 'Nhóm block', file: 'template_collection_block.png', folder: 'widget' },
+  { name: 'Rating Widget', desc: 'Đánh giá sao', file: 'template_rating.png', folder: 'widget' },
+  { name: 'Progress Widget', desc: 'Thanh tiến độ', file: 'template_progress.png', folder: 'widget' },
+  { name: 'Image Widget', desc: 'Hiển thị ảnh', file: 'template_image.png', folder: 'widget' },
+  { name: 'Engage Widget', desc: 'Tương tác người dùng', file: 'template_engage.png', folder: 'widget' },
+  { name: 'Info Activation', desc: 'Lời nhắc hành động', file: 'template_info_activation.png', folder: 'widget' },
+  { name: 'Insight Widget', desc: 'Hiển thị insight', file: 'template_insight.png', folder: 'widget' },
+  { name: 'Group Widget', desc: 'Nhóm item', file: 'Template_Group_Widget.png', folder: 'widget' },
+  { name: 'Service Group', desc: 'Nhóm dịch vụ', file: 'template_service_group.png', folder: 'widget' },
+  { name: 'Info Widget', desc: 'Hiển thị thông tin' },
+  { name: 'Server Driven', desc: 'SDUI tuỳ biến' },
+]
+
+const ADS_TEMPLATES: FormatItem[] = [
+  { name: 'Carousel Banner', desc: 'Nội dung cuộn ngang', file: 'carousel_banner.png', folder: 'ads' },
+  { name: 'Half Banner', desc: 'Rộng 50%', file: 'half_banner.png', folder: 'ads' },
+  { name: 'Collection Block', desc: 'Lưới collection', file: 'template_collection_block.png', folder: 'widget' },
+  { name: 'Masthead Banner', desc: 'Banner tràn chiều ngang' },
+  { name: 'Thin Banner', desc: 'Chiều cao tối thiểu' },
+  { name: 'Carousel Message', desc: 'Carousel tin nhắn' },
+  { name: 'Floating Icon', desc: 'Icon vị trí cố định' },
+  { name: 'Banner', desc: 'Banner chuẩn' },
+]
+
+const FORMAT_TABS = [
+  { id: 'widget', label: 'Widget UI', items: WIDGET_TYPES },
+  { id: 'ads', label: 'Ads templates', items: ADS_TEMPLATES },
+] as const
+
+const TEAM = [
+  { role: 'App Team', people: ['tuan.pham1', 'phuong.tran18'] },
+  { role: 'Product Owner', people: ['hien.nguyen14', 'linh.vu1'] },
+  { role: 'Platform Support', people: ['huong.vu4', 'phuong.do2'] },
+]
+
+const imageOf = (item: FormatItem) => `/assets/${item.folder}/${item.file}`
+
+function PreviewDialog({ item, onClose }: { item: FormatItem, onClose: () => void }) {
+  const closeButton = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    closeButton.current?.focus()
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="format-preview-title" onClick={event => event.stopPropagation()}>
+        <div className="dialog-head">
+          <div>
+            <h2 id="format-preview-title">{item.name}</h2>
+            <p>{item.desc}</p>
+          </div>
+          <button ref={closeButton} type="button" className="icon-btn" onClick={onClose} aria-label="Đóng">×</button>
+        </div>
+        <div className="format-preview">
+          <img src={imageOf(item)} alt={`Ảnh mẫu ${item.name}`} />
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export default function IntroductionPage() {
-  const navigate = useNavigate()
-  const { savedSchemas, cloudStatus } = useSDUITemplates()
-  const [selectedTemplate, setSelectedTemplate] = useState<TemplateItem | null>(null)
   const { latest, loading: loadingVersion } = usePackageVersions()
+  const [formatTab, setFormatTab] = useState<(typeof FORMAT_TABS)[number]['id']>('widget')
+  const [selectedTemplate, setSelectedTemplate] = useState<FormatItem | null>(null)
+  const closePreview = useCallback(() => setSelectedTemplate(null), [])
 
-  const handleFeatureClick = (feature: string) => {
-    const routes: Record<string, string> = {
-      integrate: '/docs?doc=introduction',
-      api: '/docs?doc=api',
-      sdui: '/sdui',
-      tools: '/tools',
-      changelog: '/docs?doc=changelog'
-    }
-    navigate(routes[feature])
-  }
+  const formats = FORMAT_TABS.find(tab => tab.id === formatTab)!.items
+  const withImage = formats.filter(item => item.file)
+  const withoutImage = formats.filter(item => !item.file)
 
   return (
-    <div className="intro-container">
-
-      <main className="intro-main">
-        {/* Hero Section */}
-        <section className="intro-hero">
-          <div className="hero-content">
-            <div className="hero-badge">🚀 Nền tảng Server-Driven UI</div>
-            <h1 className="hero-title">Cornerstone</h1>
-            <p className="hero-subtitle">
-              Cung cấp nội dung động và render native widgets trên toàn bộ ứng dụng MoMo
-            </p>
-
-            <div className="hero-buttons">
-              <Link to="/docs" className="btn btn-primary btn-lg">
-                📚 Tài liệu
-              </Link>
-              <a href="https://app-graf.mservice.io/d/ff33e19b-572b-49bf-8b16-7c9f93acd844" target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-lg">
-                📊 Xem Metrics
-              </a>
-            </div>
+    <main className="home">
+      {/* Hero: brand band with real widgets on a phone */}
+      <div className="home-container home-hero-wrap">
+      <section className="home-hero" aria-labelledby="home-title">
+        <div className="home-hero-text">
+          <h1 id="home-title">Cornerstone</h1>
+          <p className="home-lead">
+            Nền tảng Server-Driven UI của MoMo. Cung cấp nội dung động và render widget native trên toàn bộ ứng dụng MoMo.
+          </p>
+          <div className="home-actions">
+            <Link to="/docs" className="btn btn-lg btn-on-brand">Đọc tài liệu</Link>
+            <a href={METRICS_URL} target="_blank" rel="noopener noreferrer" className="btn btn-lg btn-on-brand-outline">
+              Xem metrics <Icon name="external" size={16} />
+            </a>
           </div>
-
-          <div className="hero-stats">
-            <div className="stat-card">
-              <div className="stat-value stat-version">
-                {loadingVersion ? '…' : latest?.version ?? 'N/A'}
-              </div>
-              <div className="stat-label">Phiên bản mới nhất</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-value">5.0+</div>
-              <div className="stat-label">Hỗ trợ Platform</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-value">19</div>
-              <div className="stat-label">Loại Widget</div>
-            </div>
-          </div>
-        </section>
-
-        {/* What is Cornerstone */}
-        <section className="intro-section">
-          <div className="section-container">
-            <h2>Cornerstone là gì?</h2>
-            <p className="section-intro">
-              <strong>Cornerstone Native view</strong> cho phép render các format quảng cáo/nội dung do hệ thống CNS build, trực tiếp bằng <strong>native</strong> (Android Compose / iOS SwiftUI) thay vì React Native, giúp tăng hiệu năng và độ ổn định.
-            </p>
-
-            <div className="benefits-grid">
-              <div className="benefit-card">
-                <div className="benefit-icon">⚡</div>
-                <h3>Tăng performance</h3>
-                <p>Render native components thay vì React Native</p>
-              </div>
-              <div className="benefit-card">
-                <div className="benefit-icon">🔌</div>
-                <h3>Truy cập trực tiếp API</h3>
-                <p>Kết nối thẳng đến hệ thống mà không cần lớp trung gian</p>
-              </div>
-              <div className="benefit-card">
-                <div className="benefit-icon">🛡️</div>
-                <h3>Ổn định & ít crash</h3>
-                <p>So với web-based solutions</p>
-              </div>
-              <div className="benefit-card">
-                <div className="benefit-icon">📦</div>
-                <h3>Giảm bundle JS</h3>
-                <p>Chuyển rendering sang native</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Features */}
-        <section className="intro-section intro-section-alt">
-          <div className="section-container">
-            <h2>Công cụ này làm gì?</h2>
-
-            <div className="features-grid">
-              <div className="feature-box" onClick={() => handleFeatureClick('integrate')} style={{ cursor: 'pointer' }}>
-                <div className="feature-number">01</div>
-                <h3>🔌 Integrate</h3>
-                <p>Hướng dẫn tích hợp `@momo-platform/cornerstone-native` vào Mini App với props, ví dụ thực tế, và phiên bản tương thích.</p>
-              </div>
-
-              {/* <div className="feature-box" onClick={() => handleFeatureClick('api')} style={{ cursor: 'pointer' }}>
-                <div className="feature-number">02</div>
-                <h3>📡 API Reference</h3>
-                <p>Tham chiếu API chi tiết để lấy layout từ hệ thống, tất cả các phiên bản được hỗ trợ.</p>
-              </div> */}
-
-              <div className="feature-box" onClick={() => handleFeatureClick('sdui')} style={{ cursor: 'pointer' }}>
-                <div className="feature-number">03</div>
-                <h3>🎨 SDUI Builder</h3>
-                <p>Tạo & quản lý dataSchema cho Server-Driven UI. Chỉnh sửa trực quan, import JSON và đồng bộ thư viện templates.</p>
-              </div>
-
-              <div className="feature-box" onClick={() => handleFeatureClick('tools')} style={{ cursor: 'pointer' }}>
-                <div className="feature-number">04</div>
-                <h3>🛠️ Flow Tools</h3>
-                <p>Quản lý flow rules giữa native/React Native, xuất JSON config, và đóng gói Figma plugin tự động.</p>
-              </div>
-
-              <div className="feature-box" onClick={() => handleFeatureClick('changelog')} style={{ cursor: 'pointer' }}>
-                <div className="feature-number">05</div>
-                <h3>📖 Documentation</h3>
-                <p>Lịch sử version kèm release notes (thay đổi gì, service cần làm gì để nâng cấp), hướng dẫn, và tất cả tài liệu cần thiết.</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Supported Formats */}
-        <section className="intro-section">
-          <div className="section-container">
-            <h2>Định dạng được hỗ trợ</h2>
-            <p className="section-intro">
-              Native view hiện hỗ trợ các định dạng CNS-built. Widgets do bên thứ ba tự build không được hỗ trợ.
-            </p>
-
-            {/* 📺 Ads Templates */}
-            <div style={{ marginBottom: '60px' }}>
-              <h3 style={{ fontSize: '18px', marginBottom: '24px' }}>📺 Ads Templates</h3>
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: '16px'
-              }}>
-                {[
-                  { icon: '🏠', name: 'Masthead Banner', desc: 'Full width header', file: null, folder: null },
-                  { icon: '📋', name: 'Half Banner', desc: '50% width', file: 'half_banner.png', folder: 'ads' },
-                  { icon: '📌', name: 'Thin Banner', desc: 'Minimal height', file: null, folder: null },
-                  { icon: '🎠', name: 'Carousel Banner', desc: 'Scrollable content', file: 'carousel_banner.png', folder: 'ads' },
-                  { icon: '💬', name: 'Carousel Message', desc: 'Message carousel', file: null, folder: null },
-                  { icon: '📦', name: 'Collection Block', desc: 'Grid collection', file: 'template_collection_block.png', folder: 'widget' },
-                  { icon: '🔔', name: 'Floating Icon', desc: 'Fixed position', file: null, folder: null },
-                  { icon: '🪟', name: 'Banner', desc: 'Standard banner', file: null, folder: null }
-                ].map((item) => (
-                  <div
-                    key={item.name}
-                    onClick={() => item.file && setSelectedTemplate(item)}
-                    style={{
-                      background: 'var(--surface)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-lg)',
-                      boxShadow: 'var(--shadow)',
-                      padding: '16px',
-                      textAlign: 'center',
-                      cursor: item.file ? 'pointer' : 'default',
-                      transition: 'all 0.2s ease',
-                    }}
-                    onMouseEnter={(e) => item.file && (e.currentTarget.style.borderColor = 'var(--primary)', e.currentTarget.style.boxShadow = 'var(--shadow-md)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--border)', e.currentTarget.style.boxShadow = 'var(--shadow)')}
-                  >
-                    <div style={{ fontSize: '32px', marginBottom: '8px' }}>{item.icon}</div>
-                    <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>{item.name}</h4>
-                    <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)' }}>
-                      {item.desc}
-                    </p>
-                    {item.file && <div style={{ marginTop: '8px', fontSize: '14px' }}>👁️</div>}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* 🧩 Widget UI Types */}
-            <div style={{ marginBottom: '60px' }}>
-              <h3 style={{ fontSize: '18px', marginBottom: '24px' }}>🧩 Widget UI Types</h3>
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: '16px'
-              }}>
-                {[
-                  { icon: 'ℹ️', name: 'Info Widget', desc: 'Information display', file: null, folder: null },
-                  { icon: '🗂️', name: 'Collection Block', desc: 'Block collection', file: 'template_collection_block.png', folder: 'widget' },
-                  { icon: '⭐', name: 'Rating Widget', desc: 'Star ratings', file: 'template_rating.png', folder: 'widget' },
-                  { icon: '📊', name: 'Progress Widget', desc: 'Progress bars', file: 'template_progress.png', folder: 'widget' },
-                  { icon: '🖼️', name: 'Image Widget', desc: 'Image display', file: 'template_image.png', folder: 'widget' },
-                  { icon: '🎯', name: 'Engage Widget', desc: 'User engagement', file: 'template_engage.png', folder: 'widget' },
-                  { icon: '✨', name: 'Info Activation', desc: 'Action prompts', file: 'template_info_activation.png', folder: 'widget' },
-                  { icon: '💡', name: 'Insight Widget', desc: 'Insights display', file: 'template_insight.png', folder: 'widget' },
-                  { icon: '👥', name: 'Group Widget', desc: 'Group items', file: 'Template_Group_Widget.png', folder: 'widget' },
-                  { icon: '🏪', name: 'Service Group', desc: 'Service items', file: 'template_service_group.png', folder: 'widget' },
-                  { icon: '🎨', name: 'Server Driven', desc: 'Custom SDUI', file: null, folder: null }
-                ].map((item) => (
-                  <div
-                    key={item.name}
-                    onClick={() => item.file && setSelectedTemplate(item)}
-                    style={{
-                      background: 'var(--surface)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-lg)',
-                      boxShadow: 'var(--shadow)',
-                      padding: '16px',
-                      textAlign: 'center',
-                      cursor: item.file ? 'pointer' : 'default',
-                      transition: 'all 0.2s ease',
-                    }}
-                    onMouseEnter={(e) => item.file && (e.currentTarget.style.borderColor = 'var(--primary)', e.currentTarget.style.boxShadow = 'var(--shadow-md)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--border)', e.currentTarget.style.boxShadow = 'var(--shadow)')}
-                  >
-                    <div style={{ fontSize: '32px', marginBottom: '8px' }}>{item.icon}</div>
-                    <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>{item.name}</h4>
-                    <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)' }}>
-                      {item.desc}
-                    </p>
-                    {item.file && <div style={{ marginTop: '8px', fontSize: '14px' }}>👁️</div>}
-                  </div>
-                ))}
-              </div>
-            </div>
-
+          <dl className="home-facts">
             <div>
-              <div className="sdui-library-heading"><div><h3>SDUI Templates</h3><p className="sdui-muted">Thư viện dùng chung với SDUI Editor. Chọn template để mở và chỉnh sửa.</p></div><Link className="sdui-quiet" to="/sdui">Manage templates →</Link></div>
-              {cloudStatus === 'loading' ? <p role="status">Đang tải templates…</p> : <>
-                {cloudStatus === 'error' && <p className="sdui-muted">Không tải được SDUI Templates từ API.</p>}
-                <div className="sdui-template-grid">{savedSchemas.map((item, index) => <Link key={item.id || index} className="sdui-template saved-template" to={`/sdui?template=${encodeURIComponent(templateKey(item))}`}><span className="sdui-template-icon"><SDUIIcon name={item.name} /></span><strong>{item.name}</strong><small>{item.ts ? new Date(item.ts).toLocaleDateString() : 'Saved template'}</small><b><SDUIIcon kind="edit" /> Edit template</b></Link>)}</div>
-                {!savedSchemas.length && <p className="sdui-empty">Chưa có template. <Link to="/sdui">Import hoặc tạo template đầu tiên →</Link></p>}
-              </>}
+              <dt>Phiên bản mới nhất</dt>
+              <dd className={latest?.version ? 'mono' : undefined}>{loadingVersion ? '…' : latest?.version ?? 'Không rõ'}</dd>
             </div>
-          </div>
-        </section>
-
-        {/* Support */}
-        <section className="intro-section intro-section-alt">
-          <div className="section-container">
-            <h2>Hỗ trợ & Team</h2>
-
-            <div className="support-grid">
-              <div className="support-card">
-                <h4>👨‍💻 App Team</h4>
-                <p className="text-muted">tuan.pham1, phuong.tran18</p>
-              </div>
-
-              <div className="support-card">
-                <h4>📊 Product Owner</h4>
-                <p className="text-muted">hien.nguyen14, linh.vu1</p>
-              </div>
-
-              <div className="support-card">
-                <h4>🛠️ Platform Support</h4>
-                <p className="text-muted">huong.vu4, phuong.do2</p>
-              </div>
+            <div>
+              <dt>Hỗ trợ platform</dt>
+              <dd>5.0+</dd>
             </div>
-
-            <div className="support-note">
-              📝 <strong>Vui lòng lên kế hoạch tích hợp</strong> trên bảng Cornerstone – Features trước khi bắt đầu để chúng tôi có thể sắp xếp resources một cách hiệu quả.
+            <div>
+              <dt>Loại widget</dt>
+              <dd>{WIDGET_TYPES.length + ADS_TEMPLATES.length}</dd>
             </div>
-          </div>
-        </section>
+          </dl>
+        </div>
 
-        {/* CTA */}
-        <section className="intro-cta">
-          <div className="cta-content">
-            <h2>Sẵn sàng bắt đầu?</h2>
-            <p>Khám phá tài liệu của chúng tôi và xây dựng những trải nghiệm tuyệt vời với Cornerstone</p>
-
-            <div className="cta-buttons">
-              <Link to="/docs" className="btn btn-primary btn-lg">
-                📚 Đọc tài liệu
-              </Link>
-              <Link to="/dashboard" className="btn btn-outline btn-lg">
-                🎯 Mở công cụ
-              </Link>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      {/* Template Preview Modal */}
-      {selectedTemplate && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: 'rgba(0,0,0,0.7)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            cursor: 'pointer'
-          }}
-          onClick={() => setSelectedTemplate(null)}
-        >
-          <div
-            style={{
-              background: 'var(--surface)',
-              borderRadius: '16px',
-              padding: '32px',
-              maxWidth: '600px',
-              maxHeight: '90vh',
-              overflow: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
-              cursor: 'default',
-              position: 'relative'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              onClick={() => setSelectedTemplate(null)}
-              style={{
-                position: 'absolute',
-                top: '16px',
-                right: '16px',
-                background: 'var(--bg-secondary)',
-                border: 'none',
-                borderRadius: '6px',
-                width: '36px',
-                height: '36px',
-                fontSize: '20px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.2s ease'
-              }}
-              onMouseEnter={(e) => (e.target.style.background = 'var(--border)')}
-              onMouseLeave={(e) => (e.target.style.background = 'var(--bg-secondary)')}
-            >
-              ✕
-            </button>
-
-            <h3 style={{ margin: '0 0 16px 0', fontSize: '24px', fontWeight: 700, color: 'var(--text)' }}>
-              {selectedTemplate.icon} {selectedTemplate.name}
-            </h3>
-            <p style={{ margin: '0 0 24px 0', fontSize: '14px', color: 'var(--text-muted)' }}>
-              {selectedTemplate.desc}
-            </p>
-
-            <div
-              style={{
-                background: 'var(--bg-secondary)',
-                borderRadius: '12px',
-                padding: '16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minHeight: '400px'
-              }}
-            >
-              <img
-                src={`/assets/${selectedTemplate.folder}/${selectedTemplate.file}`}
-                alt={selectedTemplate.name}
-                style={{
-                  maxWidth: '100%',
-                  maxHeight: '100%',
-                  objectFit: 'contain',
-                  borderRadius: '8px'
-                }}
-              />
-            </div>
+        <div className="home-phone" aria-hidden="true">
+          <div className="home-phone-screen">
+            <img src="/assets/widget/template_collection_block.png" alt="" />
+            <img src="/assets/widget/template_insight.png" alt="" />
+            <img src="/assets/widget/template_progress.png" alt="" />
           </div>
         </div>
-      )}
-    </div>
+      </section>
+      </div>
+
+      {/* Each big part is a full-width band; backgrounds alternate so parts read as separate. */}
+      <section className="home-band" aria-labelledby="home-tools">
+        <div className="home-container">
+          <div className="home-band-head">
+            <div>
+              <h2 id="home-tools">Bắt đầu nhanh</h2>
+              <p>Lối vào mọi công cụ của Cornerstone.</p>
+            </div>
+          </div>
+          <ul className="tool-grid">
+            {TOOLS.map(tool => (
+              <li key={tool.title}>
+                <Link to={tool.to} className="tool-card">
+                  <span className="tool-icon"><Icon name={tool.icon} size={20} /></span>
+                  <span className="tool-text">
+                    <strong>{tool.title}</strong>
+                    <span>{tool.desc}</span>
+                  </span>
+                  <Icon name="arrow" size={16} className="tool-arrow" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* What it is */}
+      <section className="home-band home-band-alt" aria-labelledby="home-what">
+        <div className="home-container home-about">
+          <div className="home-band-head home-about-head">
+            <h2 id="home-what">Cornerstone là gì?</h2>
+            <p className="home-about-text">
+              <strong>Cornerstone Native view</strong> render các format quảng cáo và nội dung do hệ thống CNS build trực tiếp
+              bằng native (Android Compose, iOS SwiftUI) thay vì React Native.
+            </p>
+          </div>
+          <ul className="benefit-grid">
+            {BENEFITS.map(item => (
+              <li key={item.title}>
+                <span className="benefit-icon"><Icon name={item.icon} size={18} /></span>
+                <strong>{item.title}</strong>
+                <span>{item.desc}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* Supported formats as a visual gallery */}
+      <section className="home-band" aria-labelledby="home-formats">
+        <div className="home-container">
+          <div className="home-band-head">
+            <div>
+              <h2 id="home-formats">Định dạng được hỗ trợ</h2>
+              <p>Native view hỗ trợ các định dạng do CNS build. Widget do bên thứ ba tự build không được hỗ trợ. Bấm vào ảnh để xem lớn.</p>
+            </div>
+            <div className="segmented" role="group" aria-label="Loại định dạng">
+              {FORMAT_TABS.map(tab => (
+                <button key={tab.id} type="button" aria-pressed={formatTab === tab.id} onClick={() => setFormatTab(tab.id)}>
+                  {tab.label} <span className="segmented-count">{tab.items.length}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <ul className="format-gallery">
+            {withImage.map(item => (
+              <li key={item.name}>
+                <button type="button" className="format-card" onClick={() => setSelectedTemplate(item)} aria-label={`Xem mẫu ${item.name}`}>
+                  <span className="format-thumb"><img src={imageOf(item)} alt="" /></span>
+                  <span className="format-body">
+                    <strong>{item.name}</strong>
+                    <span>{item.desc}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {withoutImage.length > 0 && (
+            <p className="format-rest">
+              <span>Cũng hỗ trợ, chưa có ảnh mẫu:</span>
+              {withoutImage.map(item => <span key={item.name} className="tag" title={item.desc}>{item.name}</span>)}
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Team */}
+      <section className="home-band home-band-alt" aria-labelledby="home-team">
+        <div className="home-container">
+          <div className="home-band-head">
+            <div>
+              <h2 id="home-team">Hỗ trợ và team</h2>
+              <p>Liên hệ đúng nhóm để được hỗ trợ nhanh.</p>
+            </div>
+          </div>
+          <ul className="team-grid">
+            {TEAM.map(group => (
+              <li key={group.role}>
+                <strong>{group.role}</strong>
+                <ul>
+                  {group.people.map(person => (
+                    <li key={person}>
+                      <span className="team-avatar" aria-hidden="true">{person.charAt(0).toUpperCase()}</span>
+                      <span className="mono">{person}</span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+          <p className="home-note">
+            <strong>Lên kế hoạch tích hợp trước.</strong> Tạo mục trên bảng Cornerstone – Features trước khi bắt đầu để team sắp xếp resource.
+          </p>
+        </div>
+      </section>
+
+      {selectedTemplate && <PreviewDialog item={selectedTemplate} onClose={closePreview} />}
+    </main>
   )
 }

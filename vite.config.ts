@@ -1,10 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { sduiTemplateBridge } from './server/sduiTemplateBridge'
 import { cnsLayoutProxy } from './server/cnsLayoutProxy'
 
 export default defineConfig({
-  plugins: [react(), sduiTemplateBridge(), cnsLayoutProxy()],
+  plugins: [react(), cnsLayoutProxy()],
   server: {
     port: 5173,
     open: true,

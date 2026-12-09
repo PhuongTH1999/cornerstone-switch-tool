@@ -100,7 +100,7 @@ export default function ReleaseNotesForm({ item, packageName, packageLabel, onSa
   }
 
   const editorFallback = <div className="rich-editor rich-editor-loading">Đang tải trình soạn thảo...</div>
-  const templateNote = <p className="release-form-template">📋 Đang mở sẵn khung tài liệu chuẩn. Khung chỉ được lưu khi bạn sửa nội dung.</p>
+  const templateNote = <p className="release-form-template">Đang mở sẵn khung tài liệu chuẩn. Khung chỉ được lưu khi bạn sửa nội dung.</p>
 
   return (
     <form
@@ -137,7 +137,7 @@ export default function ReleaseNotesForm({ item, packageName, packageLabel, onSa
 
       <section className="release-form-field">
         <div className="release-form-label">
-          <h3>📄 Phần đầu tài liệu</h3>
+          <h3>Phần đầu tài liệu</h3>
           <div className="release-form-actions">
             <button type="button" className="changelog-refresh" disabled={saving} onClick={() => replaceField('summary', summaryTemplate(packageLabel, item.version, realChangelog(item)))}>
               Chèn khung mẫu
@@ -159,7 +159,7 @@ export default function ReleaseNotesForm({ item, packageName, packageLabel, onSa
 
       <section className="release-form-field is-action">
         <div className="release-form-label">
-          <h3>🛠️ Phần các team cần làm</h3>
+          <h3>Phần các team cần làm</h3>
           <div className="release-form-actions">
             <button type="button" className="changelog-refresh" disabled={saving} onClick={() => replaceField('service_action', serviceActionTemplate(packageName, item.version))}>
               Chèn khung mẫu
@@ -194,7 +194,7 @@ export default function ReleaseNotesForm({ item, packageName, packageLabel, onSa
             onChange={event => setEditorName(event.target.value)}
           />
         </label>
-        {error && <p className="release-form-error" role="alert">❌ {error}</p>}
+        {error && <p className="release-form-error" role="alert">{error}</p>}
         <div className="release-form-buttons">
           <button type="button" className="changelog-refresh" onClick={cancel} disabled={saving}>Huỷ</button>
           <button type="submit" className="release-form-save" disabled={saving || !dirty}>

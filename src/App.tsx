@@ -3,11 +3,9 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import LoginPage from './pages/LoginPage'
 import IntroductionPage from './pages/IntroductionPage'
-import DashboardPage from './pages/DashboardPage'
 import DocsPage from './pages/DocsPage'
 import ProfilePage from './pages/ProfilePage'
 import AdminPanel from './pages/AdminPanel'
-import SDUIPage from './pages/SDUIPage'
 import ToolsPage from './pages/ToolsPage'
 import DevToolsPage from './pages/DevToolsPage'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -21,7 +19,7 @@ function AppContent() {
       <div className="flex items-center justify-center h-screen">
         <div className="text-center">
           <div className="spinner mb-4"></div>
-          <p>Loading...</p>
+          <p>Đang tải…</p>
         </div>
       </div>
     )
@@ -31,9 +29,9 @@ function AppContent() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<ProtectedRoute><Layout><IntroductionPage /></Layout></ProtectedRoute>} />
-      <Route path="/dashboard" element={<ProtectedRoute><Layout><DashboardPage /></Layout></ProtectedRoute>} />
+      {/* Dashboard đã gộp vào trang chủ; giữ đường dẫn cũ cho link đã lưu */}
+      <Route path="/dashboard" element={<Navigate to="/" replace />} />
       <Route path="/docs" element={<ProtectedRoute><Layout><DocsPage /></Layout></ProtectedRoute>} />
-      <Route path="/sdui" element={<ProtectedRoute><Layout><SDUIPage /></Layout></ProtectedRoute>} />
       <Route path="/dev-tools" element={<ProtectedRoute><Layout><DevToolsPage /></Layout></ProtectedRoute>} />
       <Route path="/tools" element={<ProtectedRoute><Layout><ToolsPage /></Layout></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
