@@ -71,13 +71,16 @@ export interface HubModuleView extends ModuleDef {
   level: Level
   /** open: has pages and the user may view; locked: has pages, no access; soon: no pages yet or planned. */
   availability: ModuleAvailability
+  /** Planned on the server but already has pages: only hub owners and admins can open it, to try it before launch. */
+  preview: boolean
 }
 
 export const STATUS_LABEL: Record<HubModule['status'], string> = { live: 'Đang chạy', beta: 'Thử nghiệm', planned: 'Sắp có' }
 
 /** Server modules merged with the local definitions, in server order. */
 export function useHubModules(): HubModuleView[] {
-  const { session, can } = useAuth()
+  const { session, can, user } = useAuth()
+  const isHubAdmin = user?.hub_role === 'owner' || user?.hub_role === 'admin'
   return useMemo(() => {
     const serverModules = session?.modules ?? []
     return [...serverModules]
@@ -85,9 +88,10 @@ export function useHubModules(): HubModuleView[] {
       .map(module => {
         const def = findModuleDef(module.id) ?? { id: module.id, name: module.name, icon: 'apps' as IconName, description: '', tabs: [] }
         const level = session?.access[module.id] ?? 'none'
-        const hasPages = Boolean(def.basePath) && module.status !== 'planned'
+        const preview = Boolean(def.basePath) && module.status === 'planned' && isHubAdmin
+        const hasPages = Boolean(def.basePath) && (module.status !== 'planned' || preview)
         const availability: ModuleAvailability = !hasPages ? 'soon' : can(module.id, 'view') ? 'open' : 'locked'
-        return { ...def, name: module.name || def.name, status: module.status, level, availability }
+        return { ...def, name: module.name || def.name, status: module.status, level, availability, preview }
       })
-  }, [session, can])
+  }, [session, can, isHubAdmin])
 }

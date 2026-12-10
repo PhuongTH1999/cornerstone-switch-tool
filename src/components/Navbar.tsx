@@ -16,6 +16,7 @@ function NavIcon({ name }: { name: IconName }) {
 function moduleHint(module: HubModuleView) {
   if (module.availability === 'soon') return STATUS_LABEL.planned
   if (module.availability === 'locked') return 'Chưa có quyền'
+  if (module.preview) return 'Xem trước'
   return LEVEL_LABEL[module.level]
 }
 

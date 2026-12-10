@@ -26,6 +26,7 @@ function greetingName(name: string) {
 function statusTag(module: HubModuleView) {
   if (module.availability === 'soon') return <span className="tag">{STATUS_LABEL.planned}</span>
   if (module.availability === 'locked') return <span className="tag tag-warning"><Icon name="lock" size={12} /> Chưa có quyền</span>
+  if (module.preview) return <span className="tag tag-warning" title="Mảng chưa mở cho mọi người; chỉ owner và admin xem trước được">Xem trước</span>
   return <span className={`tag ${module.status === 'beta' ? 'tag-info' : 'tag-success'}`}>{STATUS_LABEL[module.status]}</span>
 }
 
