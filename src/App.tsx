@@ -12,6 +12,10 @@ import DevToolsPage from './pages/DevToolsPage'
 import ProtectedRoute from './components/ProtectedRoute'
 import ModuleRoute from './components/ModuleRoute'
 import Layout from './components/Layout'
+import { FeedbackLogProvider } from './context/FeedbackLogContext'
+import FeedbackLogPage from './pages/miniapp/FeedbackLogPage'
+import LogViewerPage from './pages/miniapp/LogViewerPage'
+import CnsLogPage from './pages/miniapp/CnsLogPage'
 
 /** Old Cornerstone URLs (/docs?doc=…, /tools, /dev-tools) keep working: same page, query and hash under /cornerstone. */
 function MovedTo({ base }: { base: string }) {
@@ -44,6 +48,14 @@ function AppContent() {
         <Route path="docs" element={<DocsPage />} />
         <Route path="tools" element={<ToolsPage />} />
         <Route path="dev-tools" element={<DevToolsPage />} />
+      </Route>
+      <Route path="/miniapp" element={<ProtectedRoute><ModuleRoute moduleId="miniapp" /></ProtectedRoute>}>
+        {/* The imported log lives in this provider, shared by the three tabs; nothing is stored */}
+        <Route element={<FeedbackLogProvider />}>
+          <Route index element={<FeedbackLogPage />} />
+          <Route path="log" element={<LogViewerPage />} />
+          <Route path="cornerstone" element={<CnsLogPage />} />
+        </Route>
       </Route>
       <Route path="/docs" element={<MovedTo base="/cornerstone" />} />
       <Route path="/tools" element={<MovedTo base="/cornerstone" />} />
