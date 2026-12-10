@@ -1,15 +1,23 @@
 import RequestFeedback from './components/RequestFeedback'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import LoginPage from './pages/LoginPage'
+import HomePage from './pages/HomePage'
 import IntroductionPage from './pages/IntroductionPage'
 import DocsPage from './pages/DocsPage'
 import ProfilePage from './pages/ProfilePage'
-import AdminPanel from './pages/AdminPanel'
+import MembersPage from './pages/MembersPage'
 import ToolsPage from './pages/ToolsPage'
 import DevToolsPage from './pages/DevToolsPage'
 import ProtectedRoute from './components/ProtectedRoute'
+import ModuleRoute from './components/ModuleRoute'
 import Layout from './components/Layout'
+
+/** Old Cornerstone URLs (/docs?doc=…, /tools, /dev-tools) keep working: same page, query and hash under /cornerstone. */
+function MovedTo({ base }: { base: string }) {
+  const { pathname, search, hash } = useLocation()
+  return <Navigate to={`${base}${pathname}${search}${hash}`} replace />
+}
 
 function AppContent() {
   const { isLoading } = useAuth()
@@ -28,14 +36,23 @@ function AppContent() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/" element={<ProtectedRoute><Layout><IntroductionPage /></Layout></ProtectedRoute>} />
+      <Route path="/" element={<ProtectedRoute><Layout><HomePage /></Layout></ProtectedRoute>} />
+
+      {/* One block per module; ModuleRoute checks the user's level and adds the module tabs. */}
+      <Route path="/cornerstone" element={<ProtectedRoute><ModuleRoute moduleId="cornerstone" /></ProtectedRoute>}>
+        <Route index element={<IntroductionPage />} />
+        <Route path="docs" element={<DocsPage />} />
+        <Route path="tools" element={<ToolsPage />} />
+        <Route path="dev-tools" element={<DevToolsPage />} />
+      </Route>
+      <Route path="/docs" element={<MovedTo base="/cornerstone" />} />
+      <Route path="/tools" element={<MovedTo base="/cornerstone" />} />
+      <Route path="/dev-tools" element={<MovedTo base="/cornerstone" />} />
       {/* Dashboard đã gộp vào trang chủ; giữ đường dẫn cũ cho link đã lưu */}
       <Route path="/dashboard" element={<Navigate to="/" replace />} />
-      <Route path="/docs" element={<ProtectedRoute><Layout><DocsPage /></Layout></ProtectedRoute>} />
-      <Route path="/dev-tools" element={<ProtectedRoute><Layout><DevToolsPage /></Layout></ProtectedRoute>} />
-      <Route path="/tools" element={<ProtectedRoute><Layout><ToolsPage /></Layout></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
-      <Route path="/admin" element={<ProtectedRoute><Layout><AdminPanel /></Layout></ProtectedRoute>} />
+      <Route path="/members" element={<ProtectedRoute><Layout><MembersPage /></Layout></ProtectedRoute>} />
+      <Route path="/admin" element={<Navigate to="/members" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

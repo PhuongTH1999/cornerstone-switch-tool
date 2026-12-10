@@ -1,6 +1,8 @@
-import { useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { displayName, useAuth } from '../context/AuthContext'
+import { LEVEL_LABEL, ROLE_LABEL } from '../lib/hubApi'
+import { STATUS_LABEL, findModuleDef, useHubModules, type HubModuleView } from '../modules/registry'
 import '../styles/navbar.scss'
 import Icon, { type IconName } from './Icon'
 
@@ -11,8 +13,76 @@ function NavIcon({ name }: { name: IconName }) {
   return <Icon name={name} className="navbar-icon" />
 }
 
-export default function Navbar() {
-  const { user, logout } = useAuth()
+function moduleHint(module: HubModuleView) {
+  if (module.availability === 'soon') return STATUS_LABEL.planned
+  if (module.availability === 'locked') return 'Chưa có quyền'
+  return LEVEL_LABEL[module.level]
+}
+
+/** "Mảng" menu: jump to any module the user can open; others are listed but disabled. */
+function ModuleSwitcher({ currentId }: { currentId?: string }) {
+  const modules = useHubModules()
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const location = useLocation()
+  const current = modules.find(module => module.id === currentId)
+
+  useEffect(() => setOpen(false), [location.pathname])
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    const onClick = (event: MouseEvent) => { if (!rootRef.current?.contains(event.target as Node)) setOpen(false) }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onClick)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onClick)
+    }
+  }, [open])
+
+  return (
+    <div className="module-switcher" ref={rootRef}>
+      <button
+        type="button"
+        className={`module-switcher-button${current ? ' is-current' : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(value => !value)}
+      >
+        {current && <span className="module-switcher-icon"><Icon name={current.icon} size={14} /></span>}
+        <span className="navbar-label">{current ? current.name : 'Mảng'}</span>
+        <Icon name="chevron" size={14} className="module-switcher-chevron" />
+      </button>
+
+      {open && (
+        <div className="module-menu" role="menu" aria-label="Chuyển mảng">
+          <p className="module-menu-title">Chuyển mảng</p>
+          {modules.map(module => {
+            const isCurrent = module.id === currentId
+            const body = (
+              <>
+                <span className={`module-menu-icon${module.availability === 'open' ? ' is-open' : ''}`}><Icon name={module.icon} size={16} /></span>
+                <span className="module-menu-name">{module.name}</span>
+                <span className="module-menu-hint">
+                  {module.availability === 'locked' && <Icon name="lock" size={12} />}
+                  {isCurrent ? 'Đang ở đây' : moduleHint(module)}
+                </span>
+              </>
+            )
+            return module.availability === 'open'
+              ? <Link key={module.id} to={module.basePath!} role="menuitem" className={`module-menu-item${isCurrent ? ' is-current' : ''}`}>{body}</Link>
+              : <span key={module.id} role="menuitem" aria-disabled="true" className="module-menu-item is-disabled">{body}</span>
+          })}
+          <div className="dropdown-divider" />
+          <Link to="/" role="menuitem" className="module-menu-all">Xem tất cả mảng</Link>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function Navbar({ moduleId }: { moduleId?: string }) {
+  const { user, logout, canManageMembers } = useAuth()
   const navigate = useNavigate()
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false)
   const [theme, setTheme] = useState(() => document.documentElement.getAttribute('data-theme') || 'light')
@@ -34,24 +104,33 @@ export default function Navbar() {
     document.documentElement.setAttribute('data-theme', newTheme)
   }
 
-  const initial = user?.username?.charAt(0).toUpperCase()
+  const name = displayName(user)
+  const initial = name.charAt(0).toUpperCase()
+  const roleLabel = user ? ROLE_LABEL[user.hub_role] : ''
+  const avatar = (className: string) => user?.picture
+    ? <img className={className} src={user.picture} alt="" referrerPolicy="no-referrer" />
+    : <div className={className}>{initial}</div>
   const navClass = ({ isActive }: { isActive: boolean }) => `navbar-item${isActive ? ' active' : ''}`
+  const tabs = moduleId ? findModuleDef(moduleId)?.tabs ?? [] : []
 
   return (
+    <header className="app-header">
     <nav className="navbar" aria-label="Điều hướng chính">
-      {/* Left: Brand + Navigation */}
+      {/* Left: hub brand, then either Home + module menu, or the current module */}
       <div className="navbar-left">
-        <Link to="/" className="navbar-brand-link" aria-label="Cornerstone, trang giới thiệu">
+        <Link to="/" className="navbar-brand-link" aria-label="App Hub, về trang chủ">
           <div className="navbar-brand">
-            <img src="/assets/logo.svg" alt="" className="navbar-logo" width="32" height="32" />
-            <span className="navbar-title">Cornerstone</span>
+            <span className="navbar-logo-mark"><Icon name="apps" size={18} /></span>
+            <span className="navbar-title">App Hub</span>
           </div>
         </Link>
 
-        <NavLink to="/" end className={navClass}><NavIcon name="home" /><span className="navbar-label">Trang chủ</span></NavLink>
-        <NavLink to="/tools" className={navClass}><NavIcon name="flow" /><span className="navbar-label">Flow Tools</span></NavLink>
-        <NavLink to="/docs" className={navClass}><NavIcon name="docs" /><span className="navbar-label">Docs</span></NavLink>
-        <NavLink to="/dev-tools" className={navClass}><NavIcon name="devtools" /><span className="navbar-label">Dev Tools</span></NavLink>
+        {moduleId
+          ? <><span className="navbar-sep" aria-hidden="true">/</span><ModuleSwitcher currentId={moduleId} /></>
+          : <>
+              <NavLink to="/" end className={navClass}><NavIcon name="home" /><span className="navbar-label">Trang chủ</span></NavLink>
+              <ModuleSwitcher />
+            </>}
       </div>
 
       {/* Center: Spacer */}
@@ -72,14 +151,14 @@ export default function Navbar() {
           <button
             className="user-button"
             onClick={() => setIsUserDropdownOpen(!isUserDropdownOpen)}
-            title={user?.username}
+            title={name}
             aria-haspopup="menu"
             aria-expanded={isUserDropdownOpen}
           >
-            <div className="user-avatar">{initial}</div>
+            {avatar('user-avatar')}
             <div className="user-info-compact">
-              <span className="user-name">{user?.username}</span>
-              <span className="user-role">{user?.role}</span>
+              <span className="user-name">{name}</span>
+              <span className="user-role">{roleLabel}</span>
             </div>
           </button>
 
@@ -87,9 +166,9 @@ export default function Navbar() {
             <div className="dropdown-menu" role="menu">
               <div className="dropdown-header">
                 <div className="dropdown-user-info">
-                  <div className="dropdown-avatar">{initial}</div>
+                  {avatar('dropdown-avatar')}
                   <div>
-                    <div className="dropdown-username">{user?.username}</div>
+                    <div className="dropdown-username">{name}</div>
                     <div className="dropdown-email">{user?.email}</div>
                   </div>
                 </div>
@@ -98,19 +177,19 @@ export default function Navbar() {
               <div className="dropdown-divider"></div>
 
               <button className="dropdown-item" role="menuitem" onClick={() => handleNavigate('/profile')}>
-                <NavIcon name="profile" /> Edit Profile
+                <NavIcon name="profile" /> Tài khoản và quyền
               </button>
 
-              {user?.role === 'admin' && (
-                <button className="dropdown-item" role="menuitem" onClick={() => handleNavigate('/admin')}>
-                  <NavIcon name="admin" /> Admin Dashboard
+              {canManageMembers && (
+                <button className="dropdown-item" role="menuitem" onClick={() => handleNavigate('/members')}>
+                  <NavIcon name="members" /> Thành viên và quyền
                 </button>
               )}
 
               <div className="dropdown-divider"></div>
 
               <button className="dropdown-item danger" role="menuitem" onClick={handleLogout}>
-                <NavIcon name="logout" /> Sign Out
+                <NavIcon name="logout" /> Đăng xuất
               </button>
             </div>
           )}
@@ -124,5 +203,16 @@ export default function Navbar() {
         )}
       </div>
     </nav>
+
+    {tabs.length > 0 && (
+      <nav className="subnav" aria-label={`Mục của ${findModuleDef(moduleId!)?.name}`}>
+        {tabs.map(tab => (
+          <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `subnav-item${isActive ? ' active' : ''}`}>
+            <NavIcon name={tab.icon} /><span>{tab.label}</span>
+          </NavLink>
+        ))}
+      </nav>
+    )}
+    </header>
   )
 }

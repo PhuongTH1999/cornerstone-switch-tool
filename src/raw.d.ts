@@ -3,7 +3,9 @@ declare module '*.md?raw' {
   export default content
 }
 
-// Only Vite's glob import is declared here; `vite/client` would clash with the ImportMeta in LoginPage.tsx.
+// Vite's glob import and env, declared by hand instead of `vite/client`.
 interface ImportMeta {
   glob<T = unknown>(pattern: string, options?: { query?: string; import?: string; eager?: boolean }): Record<string, T>
+  // DEV and PROD are booleans at runtime; only their truthiness is used.
+  env: Record<string, string | undefined>
 }

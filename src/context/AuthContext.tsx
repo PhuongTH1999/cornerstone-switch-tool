@@ -1,121 +1,88 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
-import { apiClient as axios, requestErrorMessage } from '../lib/http'
-import API_BASE_URL from '../config/api'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import axios from 'axios'
+import { hubApi, levelRank, readToken, storeToken, type HubUser, type Level, type Session } from '../lib/hubApi'
 
-export interface User {
-  id: string
-  username: string
-  email: string
-  role: 'owner' | 'admin' | 'guest'
-  created_at?: string
-}
+// Google sign-in for App Hub. Anyone with a Google account can sign in; only people the owner
+// added (state 'active') get into the tool. Others see the access-request screens on /login.
 
 interface AuthContextType {
-  user: User | null
+  session: Session | null
+  user: HubUser | null
   isLoading: boolean
+  /** Signed in AND an active member. */
   isAuthenticated: boolean
-  login: (username: string, password: string) => Promise<void>
+  /** Can the user see member management (owner, admin or a module manager)? */
+  canManageMembers: boolean
+  can: (moduleId: string, level: Level) => boolean
+  signInWithGoogle: (credential: string) => Promise<Session>
+  refresh: () => Promise<void>
   logout: () => void
-  error: string | null
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null)
+  const [session, setSession] = useState<Session | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
 
-  // Load user from localStorage on mount
-  useEffect(() => {
-    const storedUser = localStorage.getItem('cornerstone_user')
-    const accessToken = localStorage.getItem('cornerstone_access_token')
-
-    if (storedUser && accessToken) {
-      try {
-        setUser(JSON.parse(storedUser))
-      } catch (e) {
-        localStorage.removeItem('cornerstone_user')
-        localStorage.removeItem('cornerstone_access_token')
-      }
-    } else {
-      // Auto-login with mock user
-      const mockUser: User = {
-        id: 'admin-user',
-        username: 'admin',
-        email: 'admin@cornerstone.local',
-        role: 'admin',
-      }
-      setUser(mockUser)
-      localStorage.setItem('cornerstone_user', JSON.stringify(mockUser))
-      localStorage.setItem('cornerstone_access_token', 'mock-token-dev')
-    }
-
-    setIsLoading(false)
+  const logout = useCallback(() => {
+    storeToken(null)
+    setSession(null)
+    try { window.google?.accounts.id.disableAutoSelect() } catch { /* Google script not loaded */ }
   }, [])
 
-  const login = async (username: string, password: string) => {
+  const refresh = useCallback(async () => {
     try {
-      setError(null)
-      const response = await axios.post(`${API_BASE_URL}/auth/login`, {
-        username,
-        password,
-      })
-
-      const { user: userData, access_token, refresh_token } = response.data
-
-      // Store tokens and user info
-      localStorage.setItem('cornerstone_user', JSON.stringify(userData))
-      localStorage.setItem('cornerstone_access_token', access_token)
-      localStorage.setItem('cornerstone_refresh_token', refresh_token)
-
-      // Set auth header for future requests
-      axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
-
-      setUser(userData)
-    } catch (err: any) {
-      const message = requestErrorMessage(err)
-      setError(message)
-      throw new Error(message)
+      setSession(await hubApi.me())
+    } catch (error) {
+      // Expired or invalid token: start over. Network errors keep the token for the next try.
+      if (axios.isAxiosError(error) && error.response?.status === 401) logout()
+      else throw error
     }
-  }
+  }, [logout])
 
-  const logout = () => {
-    localStorage.removeItem('cornerstone_user')
-    localStorage.removeItem('cornerstone_access_token')
-    localStorage.removeItem('cornerstone_refresh_token')
-    delete axios.defaults.headers.common['Authorization']
-    setUser(null)
-  }
-
-  // Restore auth header on mount
   useEffect(() => {
-    const accessToken = localStorage.getItem('cornerstone_access_token')
-    if (accessToken) {
-      axios.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`
+    const token = readToken()
+    if (!token) {
+      setIsLoading(false)
+      return
     }
+    storeToken(token)
+    refresh().catch(() => { /* toast already shown by the HTTP client */ }).finally(() => setIsLoading(false))
+  }, [refresh])
+
+  const signInWithGoogle = useCallback(async (credential: string) => {
+    const { token, ...next } = await hubApi.signIn(credential)
+    storeToken(token)
+    setSession(next)
+    return next
   }, [])
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        isAuthenticated: !!user,
-        login,
-        logout,
-        error,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  )
+  const value = useMemo<AuthContextType>(() => {
+    const active = session?.state === 'active'
+    const role = session?.user?.hub_role
+    return {
+      session,
+      user: active ? session!.user : null,
+      isLoading,
+      isAuthenticated: active,
+      canManageMembers: active && (role === 'owner' || role === 'admin' || Object.values(session!.access).includes('manage')),
+      can: (moduleId, level) => active && levelRank(session!.access[moduleId] ?? 'none') >= levelRank(level),
+      signInWithGoogle,
+      refresh,
+      logout,
+    }
+  }, [session, isLoading, signInWithGoogle, refresh, logout])
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {
   const context = useContext(AuthContext)
-  if (!context) {
-    throw new Error('useAuth must be used within AuthProvider')
-  }
+  if (!context) throw new Error('useAuth must be used within AuthProvider')
   return context
 }
+
+/** Display name: Google name, else the part of the email before @. */
+export const displayName = (user: { name: string | null, email: string } | null | undefined) =>
+  user ? user.name || user.email.split('@')[0] : ''

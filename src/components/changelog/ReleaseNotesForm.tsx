@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from 'react'
-import { useAuth } from '../../context/AuthContext'
+import { displayName, useAuth } from '../../context/AuthContext'
 import { RELEASE_TYPES, buildNotesPatch, draftFromVersion, friendlySaveError, realChangelog, validateDraft } from '../../lib/packageVersions'
 import type { PackageVersion, ReleaseNotesDraft, ReleaseNotesPatch } from '../../lib/packageVersions'
 import { RELEASE_TYPE_HINTS, RELEASE_TYPE_LABELS, noActionTemplate, serviceActionTemplate, summaryTemplate } from '../../lib/releaseNotesTemplates'
@@ -8,8 +8,6 @@ import { RELEASE_TYPE_HINTS, RELEASE_TYPE_LABELS, noActionTemplate, serviceActio
 const RichMarkdownEditor = lazy(() => import('./RichMarkdownEditor'))
 
 const EDITOR_NAME_KEY = 'cornerstone_changelog_editor'
-/** User tự đăng nhập giả trong AuthContext, không phải người thật */
-const MOCK_USER_ID = 'admin-user'
 
 const readStoredName = () => {
   try {
@@ -49,7 +47,7 @@ interface Props {
 
 export default function ReleaseNotesForm({ item, packageName, packageLabel, onSave, onClose }: Props) {
   const { user } = useAuth()
-  const realUser = user && user.id !== MOCK_USER_ID ? user.username || user.email : ''
+  const realUser = displayName(user)
   const [baseline] = useState(() => initialDraft(item, packageName, packageLabel))
   const [draft, setDraft] = useState<ReleaseNotesDraft>(baseline)
   const [editorName, setEditorName] = useState(() => readStoredName() || realUser)

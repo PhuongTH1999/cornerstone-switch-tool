@@ -4,31 +4,3 @@
   padding-bottom: var(--space-1);
 }
 
-.security-list {
-  padding-top: 0;
-  padding-bottom: 0;
-  list-style: none;
-
-  li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    padding: var(--space-4) 0;
-    border-top: 1px solid var(--border);
-
-    &:first-child { border-top: 0; }
-  }
-
-  h3 {
-    font-family: var(--font-ui);
-    font-size: var(--text-md);
-    letter-spacing: 0;
-  }
-
-  p {
-    margin-top: 2px;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
-}

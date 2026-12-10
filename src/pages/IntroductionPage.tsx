@@ -15,12 +15,12 @@ interface FormatItem {
 const METRICS_URL = 'https://app-graf.mservice.io/d/ff33e19b-572b-49bf-8b16-7c9f93acd844'
 
 const TOOLS: { to: string, icon: IconName, title: string, desc: string }[] = [
-  { to: '/docs?doc=integration-overview', icon: 'plug', title: 'Tích hợp', desc: 'Chọn cách tích hợp cho Mini App, màn hình native hoặc KMM: props, ví dụ, version tương thích.' },
-  { to: '/tools', icon: 'flow', title: 'Flow rules', desc: 'Chọn native hay React Native theo platform, thiết bị, version. Có simulator để thử.' },
-  { to: '/docs?doc=api', icon: 'json', title: 'API lấy layout', desc: 'Request mẫu và ý nghĩa từng trường khi lấy nội dung của một vị trí.' },
-  { to: '/dev-tools', icon: 'devtools', title: 'Dev Tools', desc: 'Sinh snippet tích hợp và kiểm tra vì sao một layout có hoặc không render.' },
-  { to: '/docs?doc=changelog', icon: 'history', title: 'ChangeLog', desc: 'Mỗi version thay đổi gì và service cần làm gì để nâng cấp.' },
-  { to: '/tools?tab=plugin', icon: 'plugin', title: 'Figma plugin', desc: 'Đóng gói plugin theo platform flavor thành file ZIP.' },
+  { to: '/cornerstone/docs?doc=integration-overview', icon: 'plug', title: 'Tích hợp', desc: 'Chọn cách tích hợp cho Mini App, màn hình native hoặc KMM: props, ví dụ, version tương thích.' },
+  { to: '/cornerstone/tools', icon: 'flow', title: 'Flow rules', desc: 'Chọn native hay React Native theo platform, thiết bị, version. Có simulator để thử.' },
+  { to: '/cornerstone/docs?doc=api', icon: 'json', title: 'API lấy layout', desc: 'Request mẫu và ý nghĩa từng trường khi lấy nội dung của một vị trí.' },
+  { to: '/cornerstone/dev-tools', icon: 'devtools', title: 'Dev Tools', desc: 'Sinh snippet tích hợp và kiểm tra vì sao một layout có hoặc không render.' },
+  { to: '/cornerstone/docs?doc=changelog', icon: 'history', title: 'ChangeLog', desc: 'Mỗi version thay đổi gì và service cần làm gì để nâng cấp.' },
+  { to: '/cornerstone/tools?tab=plugin', icon: 'plugin', title: 'Figma plugin', desc: 'Đóng gói plugin theo platform flavor thành file ZIP.' },
 ]
 
 const BENEFITS: { icon: IconName, title: string, desc: string }[] = [
@@ -117,7 +117,7 @@ export default function IntroductionPage() {
             Nền tảng Server-Driven UI của MoMo. Cung cấp nội dung động và render widget native trên toàn bộ ứng dụng MoMo.
           </p>
           <div className="home-actions">
-            <Link to="/docs" className="btn btn-lg btn-on-brand">Đọc tài liệu</Link>
+            <Link to="/cornerstone/docs" className="btn btn-lg btn-on-brand">Đọc tài liệu</Link>
             <a href={METRICS_URL} target="_blank" rel="noopener noreferrer" className="btn btn-lg btn-on-brand-outline">
               Xem metrics <Icon name="external" size={16} />
             </a>

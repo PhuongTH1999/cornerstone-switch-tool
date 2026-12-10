@@ -1,17 +1,23 @@
-/* Top bar: solid surface with a hairline, no blur. */
-.navbar {
+/* Header: top bar, plus a row of module tabs inside a module. Solid surface, hairline, no blur. */
+.app-header {
   position: sticky;
   top: 0;
   z-index: 30;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.has-subnav {
+  --navbar-height: calc(var(--topbar-height) + var(--subnav-height));
+}
+
+.navbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-5);
-  height: var(--navbar-height);
-  min-height: var(--navbar-height);
+  height: var(--topbar-height);
   padding: 0 var(--space-6);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
 }
 
 .navbar-brand-link {
@@ -28,11 +34,213 @@
   gap: 10px;
 }
 
-.navbar-logo {
-  display: block;
+.navbar-logo-mark {
+  display: grid;
+  place-items: center;
   width: 32px;
   height: 32px;
   border-radius: var(--radius);
+  background: var(--primary);
+  color: #fff;
+}
+
+.navbar-sep {
+  margin: 0 var(--space-2) 0 calc(var(--space-5) * -1 + var(--space-2));
+  color: var(--border-strong);
+  font-size: 20px;
+  line-height: 1;
+}
+
+/* Module menu ("Mảng" on Home, current module name inside a module) */
+.module-switcher {
+  position: relative;
+}
+
+.module-switcher-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.module-switcher-button:hover,
+.module-switcher-button[aria-expanded='true'] {
+  background-color: var(--bg-secondary);
+  color: var(--text);
+}
+
+.module-switcher-button.is-current {
+  border-color: var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.module-switcher-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.module-switcher-chevron {
+  color: var(--text-dim);
+}
+
+.module-menu {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  z-index: 1000;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  animation: menu-in var(--t-med) var(--ease-out);
+  transform-origin: top left;
+}
+
+.module-menu-title {
+  margin: 4px 10px 6px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.module-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+  transition: var(--transition);
+}
+
+a.module-menu-item:hover {
+  background: var(--bg-secondary);
+}
+
+.module-menu-item.is-current {
+  background: var(--primary-soft);
+}
+
+.module-menu-item.is-disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.module-menu-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+
+.module-menu-icon.is-open {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.module-menu-name {
+  flex: 1;
+  font-weight: 500;
+}
+
+.module-menu-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.module-menu-item.is-current .module-menu-hint {
+  color: var(--primary-text);
+  font-weight: 600;
+}
+
+.module-menu-all {
+  display: block;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--primary-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.module-menu-all:hover {
+  background: var(--bg-secondary);
+}
+
+/* Second row: tabs of the current module */
+.subnav {
+  display: flex;
+  gap: 2px;
+  height: var(--subnav-height);
+  padding: 0 calc(var(--space-6) - var(--space-3));
+  overflow-x: auto;
+  border-top: 1px solid var(--bg-secondary);
+  scrollbar-width: none;
+}
+
+.subnav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-base);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: var(--transition);
+}
+
+.subnav-item:hover {
+  color: var(--text);
+}
+
+.subnav-item.active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.subnav-item.active .navbar-icon {
+  color: var(--primary-text);
+}
+
+.subnav-item.active::after {
+  content: '';
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--primary);
 }
 
 .navbar-title {
@@ -100,7 +308,7 @@
   position: absolute;
   left: var(--space-3);
   right: var(--space-3);
-  bottom: calc((var(--navbar-height) - 36px) / -2);
+  bottom: calc((var(--topbar-height) - 36px) / -2);
   height: 2px;
   border-radius: 2px 2px 0 0;
   background: var(--primary);
@@ -164,6 +372,7 @@
   color: #fff;
   font-weight: 600;
   line-height: 1;
+  object-fit: cover;
 }
 
 .user-avatar {
@@ -176,22 +385,27 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  max-width: 200px;
   text-align: left;
   line-height: 1;
 }
 
+// Google names can be long (e.g. "Name - Dept - Title"); the full name stays in the button title.
 .user-name {
+  overflow: hidden;
   color: var(--text);
   font-size: var(--text-sm);
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .user-role {
   color: var(--text-muted);
   font-size: var(--text-xs);
   line-height: 1;
-  text-transform: capitalize;
 }
 
 .dropdown-menu {
@@ -315,6 +529,14 @@
 
   .navbar-brand-link {
     margin-right: var(--space-2);
+  }
+
+  .navbar-sep {
+    margin: 0 var(--space-1);
+  }
+
+  .subnav {
+    padding: 0 var(--space-3);
   }
 
   .navbar-title {

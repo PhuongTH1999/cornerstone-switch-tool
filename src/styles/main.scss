@@ -71,8 +71,11 @@
   --radius-2xl: 16px;
   --radius-pill: 9999px;
 
-  /* Height of the sticky top bar; sticky elements below it offset by this. */
-  --navbar-height: 60px;
+  /* Height of the whole sticky header; sticky elements below it offset by this.
+     Inside a module the header has a second row of tabs (see .has-subnav). */
+  --topbar-height: 60px;
+  --subnav-height: 44px;
+  --navbar-height: var(--topbar-height);
 
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --t-fast: 120ms;

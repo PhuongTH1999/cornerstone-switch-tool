@@ -5,7 +5,7 @@ import { findVersion, firstSentence, listSummary } from '../lib/packageVersions'
 import VersionDetail, { ReleaseTypeBadge } from './changelog/VersionDetail'
 import { formatDate } from './changelog/format'
 
-/** Link chia sẻ được: /docs?doc=changelog&pkg=<name>&version=<version> */
+/** Link chia sẻ được: /cornerstone/docs?doc=changelog&pkg=<name>&version=<version> */
 const changelogSearch = (pkg: string, version?: string) => {
   const params = new URLSearchParams({ doc: 'changelog', pkg })
   if (version) params.set('version', version)
