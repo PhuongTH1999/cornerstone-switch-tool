@@ -16,6 +16,7 @@ import { FeedbackLogProvider } from './context/FeedbackLogContext'
 import FeedbackLogPage from './pages/miniapp/FeedbackLogPage'
 import LogViewerPage from './pages/miniapp/LogViewerPage'
 import CnsLogPage from './pages/miniapp/CnsLogPage'
+import DebugPage from './pages/miniapp/DebugPage'
 
 /** Old Cornerstone URLs (/docs?doc=…, /tools, /dev-tools) keep working: same page, query and hash under /cornerstone. */
 function MovedTo({ base }: { base: string }) {
@@ -56,6 +57,7 @@ function AppContent() {
           <Route path="log" element={<LogViewerPage />} />
           <Route path="cornerstone" element={<CnsLogPage />} />
         </Route>
+        <Route path="debug" element={<DebugPage />} />
       </Route>
       <Route path="/docs" element={<MovedTo base="/cornerstone" />} />
       <Route path="/tools" element={<MovedTo base="/cornerstone" />} />

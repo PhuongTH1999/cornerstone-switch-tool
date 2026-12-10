@@ -52,12 +52,13 @@ export const MODULE_DEFS: ModuleDef[] = [
     id: 'miniapp',
     name: 'Miniapp',
     icon: 'phone',
-    description: 'Đọc log feedback của người dùng: hành trình, lỗi, mini app và Cornerstone trong phiên.',
+    description: 'Đọc log feedback của người dùng và xem sự kiện debug trực tiếp từ mini app đang chạy.',
     basePath: '/miniapp',
     tabs: [
       { to: '/miniapp', label: 'Log feedback', icon: 'docs', end: true },
       { to: '/miniapp/log', label: 'Xem log', icon: 'json' },
       { to: '/miniapp/cornerstone', label: 'Cornerstone', icon: 'layers' },
+      { to: '/miniapp/debug', label: 'Debug log', icon: 'bolt' },
     ],
   },
 ]

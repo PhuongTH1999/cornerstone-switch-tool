@@ -56,3 +56,18 @@ export function maskSecrets(text: string): MaskResult {
   out = out.replace(PHONE, () => { hit(); return MASK })
   return { text: out, count }
 }
+
+/** Deep copy of a JSON value with secret keys and phone numbers hidden (for events that did not go through maskSecrets). */
+export function maskDeep(value: unknown, depth = 0): unknown {
+  if (depth > 20) return value
+  if (Array.isArray(value)) return value.map(item => maskDeep(item, depth + 1))
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = isSecretKey(key) && item !== null && item !== '' && typeof item !== 'boolean' && typeof item !== 'object' ? MASK : maskDeep(item, depth + 1)
+    }
+    return out
+  }
+  if (typeof value === 'string') return maskSecrets(value).text
+  return value
+}
