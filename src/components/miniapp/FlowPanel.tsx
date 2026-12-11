@@ -44,20 +44,8 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
   const [visitIdx, setVisitIdx] = useState(0)
   const [screenId, setScreenId] = useState('')
   const [open, setOpen] = useState(true)
-  const [play, setPlay] = useState(0)
-  // The flow snakes: rows are packed to the panel's width, measured here
-  const boxRef = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
-  useLayoutEffect(() => {
-    const el = boxRef.current
-    if (!el) return
-    // A few px of slack so rounding never pushes a row past the edge
-    const fit = (w: number) => setWidth(Math.max(1, Math.floor(w) - 4))
-    fit(el.getBoundingClientRect().width)
-    const ro = new ResizeObserver(([e]) => fit(e.contentRect.width))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [open, appId])
+  /** The whole flow in a full-screen dialog */
+  const [full, setFull] = useState(false)
   useEffect(() => {
     const i = at === undefined ? -1 : visits.findIndex(v => at >= v.start - 50 && at <= v.end)
     setVisitIdx(Math.max(0, i))
@@ -112,14 +100,10 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
     }] : []),
   ]
 
-  return (
-    <section className="panel mf-panel" aria-labelledby="mf-h">
-      <div className="mf-head">
-        <div>
-          <h2 id="mf-h" className="fl-h2">{session ? 'Luồng người dùng trong phiên' : `Luồng người dùng trong ${name}`}</h2>
-          <p className="fl-muted">{session ? `Từ ${visit.clock.slice(0, 8)} · ${visit.summary}` : `Lần mở ${visits.indexOf(visit) + 1}/${visits.length} · ${visit.clock.slice(0, 8)} · ${visit.summary}`}</p>
-        </div>
-        <div className="mf-actions">
+  const title = session ? 'Luồng người dùng trong phiên' : `Luồng người dùng trong ${name}`
+  const summary = session ? `Từ ${visit.clock.slice(0, 8)} · ${visit.summary}` : `Lần mở ${visits.indexOf(visit) + 1}/${visits.length} · ${visit.clock.slice(0, 8)} · ${visit.summary}`
+  const visitTabs = (
+    <>
           {visits.length > 1 && (
             <div className="segmented" role="tablist" aria-label="Lần mở">
               {visits.map((v, i) => (
@@ -127,7 +111,22 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
               ))}
             </div>
           )}
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => { setOpen(true); setPlay(p => p + 1) }} disabled={!visit.screens.length}>▶ Phát lại</button>
+    </>
+  )
+  const legend = session
+    ? 'Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · mỗi khung màu là một app · bấm một màn hình để xem người dùng đã làm gì, bấm tên app để xem luồng riêng của app đó'
+    : 'Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · khung nét đứt: ngoài mini app · bấm một màn hình để xem người dùng đã làm gì'
+
+  return (
+    <section className="panel mf-panel" aria-labelledby="mf-h">
+      <div className="mf-head">
+        <div>
+          <h2 id="mf-h" className="fl-h2">{title}</h2>
+          <p className="fl-muted">{summary}</p>
+        </div>
+        <div className="mf-actions">
+          {visitTabs}
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setFull(true)} disabled={!visit.screens.length}>⛶ Xem toàn màn hình</button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Thu gọn' : 'Mở luồng'}</button>
         </div>
       </div>
@@ -135,17 +134,76 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
       {open && (
         <>
           {visit.noScreens && <p className="notice mf-note">Log có lượt mở {name} nhưng không có sự kiện màn hình bên trong app (MoMoTracker <code>auto_screen_navigated</code>), nên chỉ thấy điểm vào và điểm ra.</p>}
-          <div className="mf-scroll" ref={boxRef}>
-            {width > 0 && <Snake key={play} units={units} width={width} framed={session} play={play > 0} label={appName} onApp={onApp} />}
-          </div>
-          <p className="fl-note mf-legend">{session
-            ? 'Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · mỗi khung màu là một app · bấm một màn hình để xem người dùng đã làm gì, bấm tên app để xem luồng riêng của app đó'
-            : 'Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · khung nét đứt: ngoài mini app · bấm một màn hình để xem người dùng đã làm gì'}</p>
+          <MeasuredSnake key={`${appId}-${visit.start}`} units={units} framed={session} label={appName} onApp={onApp} maxRows={INLINE_ROWS} onMore={() => setFull(true)} />
+          <p className="fl-note mf-legend">{legend}</p>
           {screen && <ScreenDetail screen={screen} visit={visit} onLine={onLine} onRange={onRange} range={range} />}
         </>
       )}
+
+      {full && (
+        <FlowDialog title={title} onClose={() => setFull(false)}>
+          <div className="mf-dialog-head">
+            <p className="fl-muted">{summary}</p>
+            <div className="mf-actions">{visitTabs}</div>
+          </div>
+          <div className="mf-dialog-body">
+            <div className="mf-dialog-flow">
+              <MeasuredSnake key={`${appId}-${visit.start}`} units={units} framed={session} label={appName} play
+                onApp={onApp ? (a, t) => { setFull(false); onApp(a, t) } : undefined} />
+              <p className="fl-note mf-legend">{legend}</p>
+            </div>
+            {screen && (
+              <aside className="mf-dialog-detail" aria-label="Màn hình đang chọn">
+                <ScreenDetail screen={screen} visit={visit} onLine={i => { setFull(false); onLine(i) }} onRange={onRange ? r => { setFull(false); onRange(r) } : undefined} range={range} />
+              </aside>
+            )}
+          </div>
+        </FlowDialog>
+      )}
     </section>
   )
+}
+
+/** Rows shown in the panel; the rest open in the full-screen dialog */
+const INLINE_ROWS = 3
+
+/** Full-screen native dialog: Esc and the close button close it, the page behind does not scroll. */
+function FlowDialog({ title, onClose, children }: { title: string, onClose: () => void, children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    dialog.showModal()
+    return () => { dialog.close(); document.body.style.overflow = overflow }
+  }, [])
+  return (
+    <dialog ref={ref} className="mf-dialog" aria-labelledby="mf-dialog-title" onCancel={e => { e.preventDefault(); onClose() }}>
+      <div className="mf-dialog-top">
+        <h2 id="mf-dialog-title" className="fl-h2">{title}</h2>
+        <button type="button" className="btn btn-outline btn-sm" onClick={onClose} autoFocus>Đóng (Esc)</button>
+      </div>
+      {children}
+    </dialog>
+  )
+}
+
+/** The snake, packed to the width of its own box (measured, and again on resize). */
+function MeasuredSnake(props: Omit<Parameters<typeof Snake>[0], 'width' | 'play'> & { play?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    // A few px of slack so rounding never pushes a row past the edge
+    const fit = (w: number) => setWidth(Math.max(1, Math.floor(w) - 4))
+    fit(el.getBoundingClientRect().width)
+    const ro = new ResizeObserver(([e]) => fit(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return <div className="mf-scroll" ref={ref}>{width > 0 && <Snake {...props} width={width} play={props.play ?? false} />}</div>
 }
 
 /** The screen with the most going on, so the detail opens on something useful. */
@@ -201,16 +259,22 @@ function framesOf(row: Unit[]): Unit[][] {
  * on that side, like a snake. Rows other than the last stretch their arrows to the full width, so
  * each turn sits right above the box it leads to.
  */
-function Snake({ units, width, framed, play, label, onApp }: {
+function Snake({ units, width, framed, play, label, onApp, maxRows, onMore }: {
   units: Unit[]
   width: number
   framed: boolean
   play: boolean
   label: (appId: string) => { text: string, colour: number }
   onApp?: (appId: string, at: number) => void
+  /** Show only this many rows, with a button for the rest */
+  maxRows?: number
+  onMore?: () => void
 }) {
-  const rows = packRows(units, width, framed)
+  const packed = packRows(units, width, framed)
+  const rows = maxRows ? packed.slice(0, maxRows) : packed
+  const hidden = packed.slice(rows.length).reduce((n, r) => n + r.length, 0)
   return (
+    <>
     <ol className="mf-snake" aria-label="Các bước, theo thời gian">
       {rows.map((row, r) => {
         const rev = r % 2 === 1
@@ -249,6 +313,12 @@ function Snake({ units, width, framed, play, label, onApp }: {
         )
       })}
     </ol>
+    {hidden > 0 && (
+      <div className="mf-more">
+        <button type="button" className="btn btn-outline btn-sm" onClick={onMore}>Xem toàn bộ luồng · còn {hidden} bước ⛶</button>
+      </div>
+    )}
+    </>
   )
 }
 
@@ -282,7 +352,7 @@ function Turn({ edge, side, framed }: { edge?: FlowEdge, side: 'left' | 'right',
 }
 
 function Step({ index, play, children }: { index: number, play: boolean, children: ReactNode }) {
-  return <div className={`mf-step${play ? ' is-play' : ''}`} style={{ animationDelay: `${index * 0.7}s` }}>{children}</div>
+  return <div className={`mf-step${play ? ' is-play' : ''}`} style={{ animationDelay: `${index * 0.15}s` }}>{children}</div>
 }
 
 function ScreenDetail({ screen, visit, onLine, onRange, range }: {
