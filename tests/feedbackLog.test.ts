@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { MASK, maskSecrets } from '../src/lib/feedbackLog/mask'
 import { TRUNCATED_KEY, appsOf, miniAppOf, entryFields, tryJson, extractPayload, parseKvMap, parseLog, tryTruncatedJson } from '../src/lib/feedbackLog/parse'
 import { analyzeLog } from '../src/lib/feedbackLog/analyze'
-import { buildFlows, buildSessionFlow } from '../src/lib/feedbackLog/flow'
+import { beforeFeedback, buildFlows, buildSessionFlow } from '../src/lib/feedbackLog/flow'
 import { SAME_SCREEN_MS, analyzeCornerstone, cnsLineRole, mixedRefIds, segmentsOf, type CnsCall } from '../src/lib/feedbackLog/cornerstone'
 
 // Synthetic log: same shapes as a real feedback log, no real user data.
@@ -308,4 +308,28 @@ test('Flow: coming back to a mini app without a new open line is its own visit; 
   const visits = buildFlows(parsed, analyzeCornerstone(parsed, {}), {}, 'vn.momo.travel')
   assert.deepEqual(visits.map(v => v.screens.map(s => s.name)), [['HomeScreen'], ['Wrapper'], ['WrapperScreen', 'ServiceScreen']])
   assert.equal(visits[1].from?.appId, 'vn.momo.helpcenter')
+})
+
+test('Flow: before feedback runs from the last MoMo Home to the feedback screen that was sent', () => {
+  const T = (t: string, app: string, screen: string) => `2026-12-11 14:${t} GMT+07:00 INFO [Module: MoMoTracker] event: auto_screen_navigated | params: {app_id=vn.momo.${app}, screen_name=${screen}}`
+  const text = [
+    T('39:00:000', 'appx', 'MyWallet'),
+    T('40:00:000', 'platform', 'Home'),
+    T('40:10:000', 'travel', 'HomeScreen'),
+    T('40:20:000', 'travel', 'Wrapper'),
+    T('41:10:000', 'helpcenter', 'Feedback'),
+    T('41:12:000', 'compose-global', 'feedback'),
+    T('42:00:000', 'platform', 'Home'),
+    T('43:00:000', 'appx', 'DiscoverySearch'),
+    T('44:00:000', 'helpcenter', 'Feedback'),
+  ].join('\n')
+  const parsed = parseLog(text)
+  const session = buildSessionFlow(parsed, analyzeCornerstone(parsed, {}), {})!
+  // sent from the first feedback screen
+  const sent = parsed.entries[5].time + 5000
+  const lead = beforeFeedback(session, sent)!
+  assert.deepEqual(lead.screens.map(s => s.name), ['Home', 'HomeScreen', 'Wrapper', 'Feedback', 'feedback'])
+  assert.equal(lead.edges[0].via, '')
+  // unknown send time: the last feedback screen
+  assert.deepEqual(beforeFeedback(session)!.screens.map(s => s.name), ['Home', 'DiscoverySearch', 'Feedback'])
 })

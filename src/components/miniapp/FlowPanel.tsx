@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { LoadedLog } from '../../context/FeedbackLogContext'
 import { appLabel } from '../../lib/feedbackLog/analyze'
-import { buildFlows, buildSessionFlow, type FlowEdge, type FlowScreen, type FlowStepKind, type FlowVisit } from '../../lib/feedbackLog/flow'
+import { beforeFeedback, buildFlows, buildSessionFlow, type FlowEdge, type FlowScreen, type FlowStepKind, type FlowVisit } from '../../lib/feedbackLog/flow'
 
 const STEP: Record<FlowStepKind, { label: string, cls: string }> = {
   enter: { label: 'Vào', cls: 'k-enter' },
@@ -46,6 +46,10 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
   const [open, setOpen] = useState(true)
   /** The whole flow in a full-screen dialog */
   const [full, setFull] = useState(false)
+  // Session mode: the whole session, or only what led to the feedback (the default when there is one)
+  const sentAt = log.overview.feedback ? log.parsed.entries[log.overview.feedback.entryIndex]?.time : undefined
+  const lead = useMemo(() => (session && visits[0] ? beforeFeedback(visits[0], sentAt) : null), [session, visits, sentAt])
+  const [scope, setScope] = useState<'feedback' | 'all'>('feedback')
   useEffect(() => {
     const i = at === undefined ? -1 : visits.findIndex(v => at >= v.start - 50 && at <= v.end)
     setVisitIdx(Math.max(0, i))
@@ -62,9 +66,13 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
       </section>
     )
   }
-  const visit = visits[Math.min(visitIdx, visits.length - 1)]
-  const screen = visit.screens.find(s => s.id === screenId) ?? pickDefault(visit)
-  const order = [...new Set(visit.screens.map(s => s.appId))]
+  const narrowed = session && lead && scope === 'feedback'
+  const visit = narrowed ? lead : visits[Math.min(visitIdx, visits.length - 1)]
+  // Before the feedback, open on the screen the user left for it: that is what they were giving feedback about
+  const lastBefore = narrowed ? [...visit.screens].reverse().find(s => !/feedback/i.test(s.name)) : undefined
+  const screen = visit.screens.find(s => s.id === screenId) ?? lastBefore ?? pickDefault(visit)
+  // Colours follow the whole session, so an app keeps its colour in both scopes
+  const order = [...new Set((session ? visits[0] : visit).screens.map(s => s.appId))]
   const appName = (id: string) => ({ text: appLabel(names, id), colour: order.indexOf(id) % 8 + 1 })
   const card = (s: FlowScreen) => (
     <button type="button" className={`mf-card${s === screen ? ' is-on' : ''}${s.errorCount ? ' is-error' : ''}`} aria-pressed={s === screen} onClick={() => setScreenId(s.id)}>
@@ -100,10 +108,16 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
     }] : []),
   ]
 
-  const title = session ? 'Luồng người dùng trong phiên' : `Luồng người dùng trong ${name}`
+  const title = !session ? `Luồng người dùng trong ${name}` : narrowed ? 'Luồng người dùng trước khi góp ý' : 'Luồng người dùng trong phiên'
   const summary = session ? `Từ ${visit.clock.slice(0, 8)} · ${visit.summary}` : `Lần mở ${visits.indexOf(visit) + 1}/${visits.length} · ${visit.clock.slice(0, 8)} · ${visit.summary}`
   const visitTabs = (
     <>
+      {session && lead && (
+        <div className="segmented" role="tablist" aria-label="Phạm vi luồng">
+          <button type="button" role="tab" aria-selected={scope === 'feedback'} className={scope === 'feedback' ? 'active' : ''} onClick={() => setScope('feedback')}>Trước khi góp ý · {lead.screens.length}</button>
+          <button type="button" role="tab" aria-selected={scope === 'all'} className={scope === 'all' ? 'active' : ''} onClick={() => setScope('all')}>Toàn phiên · {visits[0].screens.length}</button>
+        </div>
+      )}
           {visits.length > 1 && (
             <div className="segmented" role="tablist" aria-label="Lần mở">
               {visits.map((v, i) => (

@@ -342,3 +342,42 @@ export function buildSessionFlow(log: ParsedLog, cns: CnsReport, appNames: Recor
     summary: `${parts.join(' · ')}, trong ${ms(logEnd - screens[0].start)}.`,
   }
 }
+
+const FEEDBACK_SCREEN = /feedback/i
+const isFeedbackScreen = (s: FlowScreen) => FEEDBACK_SCREEN.test(s.name) && /^vn\.momo\.(helpcenter|compose-global)$/.test(s.appId)
+const isHome = (s: FlowScreen) => s.appId === 'vn.momo.platform' && s.name === 'Home'
+/** At most this many screens before the feedback screen */
+const BEFORE_FEEDBACK_MAX = 15
+
+/**
+ * The part of the session that led to the feedback: from the last time on MoMo Home (or at most 15 screens back)
+ * to the feedback screen opened for the feedback that was sent (`sentAt`, the report line), and the feedback
+ * screens right after it. Null when the session has no feedback screen.
+ */
+export function beforeFeedback(v: FlowVisit, sentAt?: number): FlowVisit | null {
+  const S = v.screens
+  let fb = -1
+  for (let i = S.length - 1; i >= 0; i--) {
+    if (isFeedbackScreen(S[i]) && (sentAt === undefined || S[i].start <= sentAt)) { fb = i; break }
+  }
+  if (fb < 0) return null
+  while (fb > 0 && isFeedbackScreen(S[fb - 1])) fb--
+  let end = fb
+  while (end + 1 < S.length && isFeedbackScreen(S[end + 1])) end++
+  let start = Math.max(0, fb - BEFORE_FEEDBACK_MAX)
+  for (let i = fb - 1; i >= start; i--) if (isHome(S[i])) { start = i; break }
+  const screens = S.slice(start, end + 1)
+  const edges = v.edges.slice(start, end + 1)
+  edges[0] = { ms: 0, via: '' }
+  const taps = screens.reduce((n, s) => n + s.clickCount, 0)
+  const at = S[fb]
+  return {
+    ...v,
+    start: screens[0].start,
+    end: screens[screens.length - 1].end,
+    clock: screens[0].clock,
+    screens,
+    edges,
+    summary: `${screens.length} màn hình${taps ? ` · ${taps} lần bấm` : ''} trong ${ms(at.start - screens[0].start)} trước khi mở ${at.name} lúc ${at.clock.slice(0, 8)}.`,
+  }
+}
