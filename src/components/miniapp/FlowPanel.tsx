@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { LoadedLog } from '../../context/FeedbackLogContext'
 import { appLabel } from '../../lib/feedbackLog/analyze'
 import { buildFlows, buildSessionFlow, type FlowEdge, type FlowScreen, type FlowStepKind, type FlowVisit } from '../../lib/feedbackLog/flow'
@@ -106,9 +106,9 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
               )}
               {session
                 ? runsOf(visit.screens).map((run, r) => (
-                  <Fragment key={run[0].id}>
+                  <li key={run[0].id} className="mf-pair">
                     {r > 0 && <Edge edge={visit.edges[visit.screens.indexOf(run[0])]} />}
-                    <li className={`mf-group c${order.indexOf(run[0].appId) % 8 + 1}`}>
+                    <div className={`mf-group c${order.indexOf(run[0].appId) % 8 + 1}`}>
                       <span className="mf-group-head">
                         {onApp && !NOT_AN_APP.test(run[0].appId)
                           ? <button type="button" onClick={() => onApp(run[0].appId)} title="Xem luồng riêng của app này">{appLabel(names, run[0].appId)} ›</button>
@@ -116,23 +116,23 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
                       </span>
                       <ol className="mf-flow">
                         {run.map((s, i) => (
-                          <Fragment key={s.id}>
+                          <li key={s.id} className="mf-pair">
                             {i > 0 && <Edge edge={visit.edges[visit.screens.indexOf(s)]} />}
                             <Step index={visit.screens.indexOf(s)} play={play > 0}>{card(s)}</Step>
-                          </Fragment>
+                          </li>
                         ))}
                       </ol>
-                    </li>
-                  </Fragment>
+                    </div>
+                  </li>
                 ))
                 : visit.screens.map((s, i) => (
-                  <Fragment key={s.id}>
+                  <li key={s.id} className="mf-pair">
                     <Edge edge={visit.edges[i]} />
                     <Step index={i + 1} play={play > 0}>{card(s)}</Step>
-                  </Fragment>
+                  </li>
                 ))}
               {!session && visit.to && (
-                <>
+                <li className="mf-pair">
                   <Edge edge={visit.edges[visit.screens.length]} />
                   <Step index={visit.screens.length + 1} play={play > 0}>
                     <div className="mf-end">
@@ -140,7 +140,7 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
                       <button type="button" className="mf-link" onClick={() => onLine(visit.to!.entry)}><strong>{visit.to.label}</strong><span>{visit.to.clock.slice(0, 8)}</span></button>
                     </div>
                   </Step>
-                </>
+                </li>
               )}
             </ol>
           </div>
@@ -175,19 +175,19 @@ const NOT_AN_APP = /^vn\.momo\.(compose-global|core)/
 
 function Edge({ edge }: { edge?: FlowEdge }) {
   return (
-    <li className="mf-edge" aria-label={edge ? `${edge.via}, ${sec(edge.ms)}` : undefined}>
+    <div className="mf-edge" role="img" aria-label={edge ? `${edge.via}, ${sec(edge.ms)}` : undefined}>
       <span className="mf-edge-top">{edge ? sec(edge.ms) : ''}</span>
       <svg className="mf-arrow" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
         <line x1="0" y1="5" x2="92" y2="5" />
         <path d="M92 1 L100 5 L92 9 Z" />
       </svg>
       <span className="mf-edge-bottom" title={edge?.via}>{edge?.via}</span>
-    </li>
+    </div>
   )
 }
 
 function Step({ index, play, children }: { index: number, play: boolean, children: React.ReactNode }) {
-  return <li className={`mf-step${play ? ' is-play' : ''}`} style={{ animationDelay: `${index * 0.7}s` }}>{children}</li>
+  return <div className={`mf-step${play ? ' is-play' : ''}`} style={{ animationDelay: `${index * 0.7}s` }}>{children}</div>
 }
 
 function ScreenDetail({ screen, visit, onLine, onRange, range }: {

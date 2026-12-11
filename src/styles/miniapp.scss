@@ -1104,3 +1104,7 @@ $dbg-types: (nav: var(--fl-c5), bridge: var(--fl-c7), api: var(--info), render: 
 }
 [data-theme='dark'] .mf-group-head { filter: brightness(1.35); }
 .mf-flow .mf-flow { gap: 10px 0; }
+
+/* An arrow and the step it leads to never split across rows */
+.mf-pair { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.mf-pair > .mf-group { min-width: 0; }
