@@ -235,6 +235,13 @@
   a { color: var(--text); text-decoration: none; &:hover { color: var(--primary-text); } }
   code { display: block; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+/* Long screen names (ins_marketplace_home_…) stay on one line, cut with … */
+.fl-stop-name { min-width: 0; }
+.fl-stop-title { display: flex; gap: 6px; align-items: baseline; min-width: 0;
+  a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  > span { flex: none; white-space: nowrap; }
+}
+.fl-stops-more { margin-top: var(--space-2); }
 
 .fl-stop-time { color: var(--text-muted); font-family: var(--font-code); font-size: var(--text-xs); }
 .fl-dot { width: 10px; height: 10px; border-radius: 50%; }

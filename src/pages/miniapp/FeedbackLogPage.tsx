@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import FlowPanel from '../../components/miniapp/FlowPanel'
 import { useFeedbackLog, type LoadedLog } from '../../context/FeedbackLogContext'
@@ -156,9 +157,13 @@ function SessionFlow({ log }: { log: LoadedLog }) {
   return <FlowPanel log={log} appId="" onLine={i => navigate(logLink(i))} onApp={a => navigate(`/miniapp/feedback/log?app=${encodeURIComponent(a)}`)} />
 }
 
+/** Stops listed under the bar before "Xem tất cả" */
+const STOPS_SHOWN = 12
+
 function Journey({ log }: { log: LoadedLog }) {
   const o = log.overview
   const stops = o.journey
+  const [allStops, setAllStops] = useState(false)
   if (!stops.length) return null
   const start = o.startTime
   const span = Math.max(1, o.endTime - start)
@@ -211,19 +216,26 @@ function Journey({ log }: { log: LoadedLog }) {
         </div>
         <div className="fl-ticks">{ticks.map(t => <span key={t} style={{ left: pct(t) }}>{clockAt(t)}</span>)}</div>
       </div>
-      <ol className="fl-stops">
-        {stops.map((stop: JourneyStop, i) => (
+      <ol className="fl-stops" id="journey-stops">
+        {(allStops ? stops : stops.slice(0, STOPS_SHOWN)).map((stop: JourneyStop, i) => (
           <li key={i}>
             <span className="fl-stop-time">{stop.clock.slice(0, 8)}</span>
             <span className={`fl-dot c${colourIndex(stop.appId, order)}`} />
             <span className="fl-stop-name">
-              <Link to={logLink(stop.entryIndex)}><strong>{stop.name}</strong></Link>
-              <span className="fl-muted"> {fmt.ms(stop.durationMs)}</span>
+              <span className="fl-stop-title">
+                <Link to={logLink(stop.entryIndex)} title={stop.name}><strong>{stop.name}</strong></Link>
+                <span className="fl-muted">{fmt.ms(stop.durationMs)}</span>
+              </span>
               <code>{stop.type === 'screen' ? 'màn hình' : 'mở'} · {stop.code || shortAppId(stop.appId)}</code>
             </span>
           </li>
         ))}
       </ol>
+      {stops.length > STOPS_SHOWN && (
+        <button type="button" className="btn btn-ghost btn-sm fl-stops-more" aria-expanded={allStops} aria-controls="journey-stops" onClick={() => setAllStops(!allStops)}>
+          {allStops ? 'Thu gọn' : `Xem tất cả ${stops.length} điểm dừng (còn ${stops.length - STOPS_SHOWN})`}
+        </button>
+      )}
     </section>
   )
 }
