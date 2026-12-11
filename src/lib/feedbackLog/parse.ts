@@ -10,7 +10,7 @@ export type LogKind =
   | 'open' // start miniapp with props
   | 'screen' // onFocusTrack
   | 'http' // [Module: HTTP] request
-  | 'cns' // miniapp-cnssdk-logger (Cornerstone SDK inside a mini app)
+  | 'cns' // Cornerstone SDK: miniapp-cnssdk-logger inside a mini app, or [Method: CORNERSTONE] cornerstone::init|parsedData|tracking
   | 'tracking' // MINIAPP_TRACKING_EVENT (business error shown to the user)
   | 'load' // onRenderedState done! Load time
   | 'version' // checkUpdatedVersion error
@@ -42,6 +42,8 @@ export interface LogEntry {
   flow?: string
   appId?: string
   build?: string
+  /** A service that writes its own lines as [Method: NAME] without a URL, e.g. CORNERSTONE. */
+  service?: string
   /** Text after the [Key: value] prefix, masked. */
   message: string
   /** Whole line, masked. */
@@ -143,9 +145,10 @@ export function balanced(s: string, i: number): string | null {
 export function tryJson(text: string | null | undefined): unknown {
   if (!text) return undefined
   try { return JSON.parse(text) } catch { /* try the repaired text */ }
-  if (!text.includes('"****"')) return undefined
+  if (!text.includes('****')) return undefined
   let n = 0
-  const repaired = text.replace(/([{,]\s*)"\*{4}"(?=\s*[,}])/g, (_m, lead: string) => `${lead}"****${++n}":"${MASK}"`)
+  // "****" or a bare **** standing where a whole "key":"value" pair was
+  const repaired = text.replace(/([{,]\s*)("?)\*{4}\2(?=\s*[,}])/g, (_m, lead: string) => `${lead}"****${++n}":"${MASK}"`)
   try { return JSON.parse(repaired) } catch { return undefined }
 }
 
@@ -227,11 +230,55 @@ export function parseKvMap(text: string): Record<string, unknown> | null {
   }
 }
 
+export const TRUNCATED_KEY = '(log bị cắt)'
+
+/**
+ * JSON that the app's logger cut off (lines over 5000 characters): keep every complete value, close the open brackets.
+ * Adds TRUNCATED_KEY to the top object so the reader knows the rest is missing.
+ */
+export function tryTruncatedJson(text: string): unknown {
+  const first = text[0]
+  if (first !== '{' && first !== '[') return undefined
+  const stack: string[] = []
+  let quote = false
+  let cut = -1
+  let closers = ''
+  for (let j = 0; j < text.length; j++) {
+    const c = text[j]
+    if (quote) {
+      if (c === '\\') j++
+      else if (c === '"') quote = false
+      continue
+    }
+    if (c === '"') quote = true
+    else if (c === '{') stack.push('}')
+    else if (c === '[') stack.push(']')
+    else if (c === '}' || c === ']') {
+      stack.pop()
+      if (!stack.length) return tryJson(text.slice(0, j + 1))
+      cut = j + 1
+      closers = [...stack].reverse().join('')
+    } else if (c === ',') {
+      // Everything before a comma outside a string is complete
+      cut = j
+      closers = [...stack].reverse().join('')
+    }
+  }
+  if (cut < 0) return undefined
+  const value = tryJson(text.slice(0, cut) + closers)
+  if (value && typeof value === 'object' && !Array.isArray(value)) (value as Record<string, unknown>)[TRUNCATED_KEY] = 'phần sau không có trong file log'
+  return value
+}
+
 /** The first {...} payload of a message, as JSON or a Java map. */
 export function extractPayload(message: string): unknown {
   for (let i = message.indexOf('{'); i >= 0; i = message.indexOf('{', i + 1)) {
     const block = balanced(message, i)
     if (!block) {
+      if (message[i + 1] === '"') {
+        const json = tryTruncatedJson(message.slice(i))
+        if (json !== undefined) return json
+      }
       // Long lines are cut by the app's logger, so the map never closes: read what is there
       const partial = parseKvMap(message.slice(i))
       if (partial) return partial
@@ -276,7 +323,7 @@ function classify(e: Omit<LogEntry, 'kind' | 'important' | 'noise'>): { kind: Lo
   else if (m.includes('[onFocusTrack]')) kind = 'screen'
   else if (m.includes('start miniapp with props: {')) kind = 'open'
   else if (has('HTTP')) kind = 'http'
-  else if (m.includes('miniapp-cnssdk-logger')) kind = 'cns'
+  else if (m.includes('miniapp-cnssdk-logger') || /^cornerstone::\w+/.test(m)) kind = 'cns'
   else if (m.includes('[MINIAPP_TRACKING_EVENT]')) kind = 'tracking'
   else if (m.includes('onRenderedState done! Load time')) kind = 'load'
   else if (m.includes('checkUpdatedVersion error')) kind = 'version'
@@ -285,8 +332,9 @@ function classify(e: Omit<LogEntry, 'kind' | 'important' | 'noise'>): { kind: Lo
   else kind = 'system'
 
   const important = kind === 'feedback' || kind === 'open' || kind === 'screen' || kind === 'tracking' || kind === 'load'
-    || kind === 'error' || kind === 'http' || (kind === 'cns' && /Error|package_version_metric|Success/.test(m))
-  const noise = kind === 'system' && (e.modules.length === 0 || e.modules.some(name => NOISE_MODULES.has(name)))
+    || kind === 'error' || kind === 'http' || (kind === 'cns' && /Error|package_version_metric|Success|^cornerstone::(init|parsedData)/.test(m))
+  // A service writing its own lines is never background chatter
+  const noise = kind === 'system' && !e.service && (e.modules.length === 0 || e.modules.some(name => NOISE_MODULES.has(name)))
   return { kind, important, noise }
 }
 
@@ -334,6 +382,7 @@ export function parseLog(text: string): ParsedLog {
       flow: prefix.flow,
       appId: prefix.appId,
       build: prefix.build,
+      service: prefix.method && !prefix.url ? prefix.method : undefined,
       message: maskedMessage.text,
       raw: masked.text,
       batch,
@@ -353,6 +402,7 @@ export function entryFields(e: LogEntry): Record<string, unknown> {
   if (e.flow) out.flow = e.flow
   if (e.appId) out.appId = e.appId
   if (e.build) out.build = e.build
+  if (e.service) out.service = e.service
   out.kind = e.kind
   if (e.http) {
     out.method = e.http.method

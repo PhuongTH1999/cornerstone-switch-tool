@@ -14,18 +14,22 @@ const SECRET_KEYS = new Set([
   'secureid', 'modelid', 'devicesecureid', 'devicemodelid', 'deviceid', 'device_os_id', 'checksum', 'publickey',
   'ssid', 'bssid', 'cardnumber', 'rowcardnum', 'rowcardid', 'accid', 'idcard', 'personalid',
 ])
-/** Any key that ends in token or hash (accessToken, uploadToken, DEVICE_TOKEN, …). */
-const SECRET_SUFFIX = /(token|hash)$/i
+/** Any key that ends in token, hash, phone, msisdn or email (accessToken, DEVICE_TOKEN, source_agent_phone, …). */
+const SECRET_SUFFIX = /(token|hash|phone|msisdn|email)$/i
+
+/** Request-signing fields of the MoMo app: wbSign, wbCode, wbti, wbmw, wbmtd, wbmky, … */
+const SIGNING_KEY = /^wb[a-z]{1,6}$/i
 
 export function isSecretKey(key: string): boolean {
   const k = key.toLowerCase()
-  return SECRET_KEYS.has(k) || SECRET_SUFFIX.test(k)
+  return SECRET_KEYS.has(k) || SECRET_SUFFIX.test(k) || SIGNING_KEY.test(k)
 }
 
-// "key": "value" | "key": 123
-const JSON_PAIR = /("([\w$.-]+)"\s*:\s*)("(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*)/g
+// "key": "value" | "key": 123 | "key": "value cut off by the logger at the end of the line
+const JSON_PAIR = /("([\w$.-]+)"\s*:\s*)("(?:[^"\\]|\\.)*(?:"|$)|-?\d[\d.eE+-]*)/g
 // key=value inside {a=b, c=d} or a query string
-const MAP_PAIR = /(^|[\s{,?&(\[])([\w$.-]+)=([^,}\]\s&)]+)/g
+// The value may not start with { or [: then it is a nested map, and its own pairs are checked one by one
+const MAP_PAIR = /(^|[\s{,?&(\[])([\w$.-]+)=([^,{}\[\]\s&)][^,}\]\s&)]*)/g
 // Vietnamese mobile numbers: 0xxxxxxxxx or 84xxxxxxxxx
 const PHONE = /(?<![\w.])(?:\+?84|0)(?:3|5|7|8|9)\d{8}(?![\w.])/g
 // JWT and bearer tokens anywhere

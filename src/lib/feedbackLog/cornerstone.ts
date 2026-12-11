@@ -1,14 +1,21 @@
-// Cornerstone in a feedback log: which services call it, with which refID and blockID, how long each block takes.
+// Cornerstone in a feedback log: which services call it, with which refID and blockID, how long each call takes.
 //
 // Two request flows:
 //   mini app → POST cornerstone-portal-app/v1/app  (one request per block; body has ref_id + blockId)
 //   Home     → POST cornerstone-portal-api/v1/home (one request for the whole page; ref_id HomeScreen, no blockId)
-// Inside a mini app the Cornerstone SDK also logs (miniapp-cnssdk-logger):
-//   package_version_metric | {refId, packageVersion, variant, blockId}   → the block is mounted
-//   Platform variant detected ::::: V5
-//   View Success|Error Response ::: requestId=… ::: blockId=…           → the block got its response
-// The log has no duration field, so time = mount → response, split at the request when there is one.
-import { extractPayload, tryJson, type LogEntry, type ParsedLog } from './parse'
+//
+// Lines around one call, in order (not every log has all of them):
+//   [AppID] miniapp-cnssdk-logger package_version_metric {refId, packageVersion, variant, blockId}  → block mounted (mini app SDK)
+//   [Method: CORNERSTONE] cornerstone::init {ref_id, blockId?, version}                              → Cornerstone SDK starts the call
+//   [Module: MMS] … sign request: POST https://…/cornerstone-portal-…                                → request leaves the phone
+//   [Module: HTTP] [URL: …cornerstone-portal-…] … --exception: none                                  → written when the response is back
+//   [Module: MoMoTracker] event: ops_receive_be {api, status, error_code, duration}                  → backend result, as tracked
+//   [Method: CORNERSTONE] cornerstone::parsedData {first_loads, lazy_loads}                           → the response, parsed
+//   [AppID] miniapp-cnssdk-logger View Success|Error Response ::: requestId ::: blockId              → the block got its data
+//   [Method: CORNERSTONE] cornerstone::tracking {events}                                              → impressions sent
+// The HTTP line is written after the response (its exception field and the ops_receive_be time match it),
+// so it marks "response received", not "request sent". The sign line marks "request sent".
+import { extractPayload, parseKvMap, tryJson, type LogEntry, type ParsedLog } from './parse'
 import { appLabel } from './analyze'
 
 type Obj = Record<string, unknown>
@@ -17,6 +24,28 @@ const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? St
 
 export type CnsFlow = 'app' | 'home'
 export type CnsResult = 'success' | 'error' | 'unknown'
+
+/** Epoch ms of each known moment of a call. */
+export interface CnsMarks {
+  /** package_version_metric (mini app SDK) */
+  mount?: number
+  /** cornerstone::init */
+  init?: number
+  /** MMS sign request: the request leaves */
+  sign?: number
+  /** HTTP line: the response is back */
+  received?: number
+  /** cornerstone::parsedData */
+  parsed?: number
+  /** View Success/Error Response */
+  sdk?: number
+}
+
+/** prep: start → request sent · network: sent → response back · process: back → parsed/shown · unsplit: start → back when the send time is unknown */
+export type CnsSegmentKind = 'prep' | 'network' | 'process' | 'unsplit'
+export interface CnsSegment { kind: CnsSegmentKind, offset: number, ms: number }
+
+export interface CnsBackend { status: string, errorCode: string, durationMs?: number, entry: number }
 
 export interface CnsCall {
   id: string
@@ -31,24 +60,23 @@ export interface CnsCall {
   variant: string
   requestId: string
   result: CnsResult
-  /** First moment we know of: mount, request or response. */
+  /** First known moment. */
   start: number
   startClock: string
-  mountTime?: number
-  requestTime?: number
-  responseTime?: number
-  /** mount → request */
-  waitMs?: number
-  /** request → response */
-  apiMs?: number
-  /** mount (or request) → response */
+  marks: CnsMarks
+  segments: CnsSegment[]
+  /** start → last known moment, when there are at least two moments */
   totalMs?: number
-  /** For Home: the screen focus right before the request, and how long after it the request went out. */
+  /** For Home: the screen focus right before the call, and how long after it the call started. */
   screen?: { name: string, previous: string, clock: string, toRequestMs: number }
   requestEntry?: number
   /** Related lines, in time order. */
   entryIndexes: number[]
   body: unknown
+  /** cornerstone::parsedData payload */
+  response?: unknown
+  responseEntry?: number
+  backend?: CnsBackend
   note: string
 }
 
@@ -83,21 +111,49 @@ export interface CnsReport {
   insights: CnsInsight[]
   /** Header fields of the Cornerstone requests that are not secrets (same on every request in practice). */
   headers: Array<{ key: string, value: string, masked: boolean }>
+  /** Lines the Cornerstone SDK wrote itself ([Method: CORNERSTONE] cornerstone::…), by name. */
+  sdkLogs: Record<string, number>
 }
 
 const METRIC = /package_version_metric \| (\{.*\})/
 const VARIANT = /Platform variant detected :+ *(\w+)/
 const RESPONSE = /View (Success|Error) Response ::: requestId=([\w-]+) ::: blockId=([\w.-]+)/
+const SDK_LINE = /^cornerstone::(\w+)/
+const SIGN = /sign request: \w+ (https?:\/\/[^\s:]+(?::\d+)?[^\s:]*)/
+const CNS_PATH = /cornerstone-portal-(app|api)\//
 
-const isCnsRequest = (e: LogEntry) => Boolean(e.http && /cornerstone-portal-(app|api)\//.test(e.http.path))
+const pathOf = (url: string) => { try { const u = new URL(url); return u.host + u.pathname } catch { return url.split('?')[0] } }
+/** cornerstone-portal-api/v1/home → CORNERSTONE_PORTAL_API_V1_HOME, the name ops_receive_be uses. */
+const apiName = (path: string) => path.replace(/^[^/]+\//, '').toUpperCase().replace(/[^A-Z0-9]+/g, '_')
+const isCnsRequest = (e: LogEntry) => Boolean(e.http && CNS_PATH.test(e.http.path))
 const flowOf = (e: LogEntry): CnsFlow => (/\/home$/.test(e.http?.path ?? '') ? 'home' : 'app')
+const WINDOW = 30_000
 
 interface Metric { e: LogEntry, refId: string, pkg: string, variant: string, blockId: string }
+interface Stamp { e: LogEntry, payload: Obj }
 
 function readMetric(e: LogEntry): Metric | null {
   const json = tryJson(METRIC.exec(e.message)?.[1])
   if (!isObj(json)) return null
   return { e, refId: str(json.refId), pkg: str(json.packageVersion), variant: str(json.variant), blockId: str(json.blockId) }
+}
+
+/** The lines around one HTTP request that belong to it. */
+interface Around { sign?: LogEntry, init?: Stamp, parsed?: Stamp, backend?: CnsBackend, backendEntry?: LogEntry, tracking: LogEntry[] }
+
+export function segmentsOf(m: CnsMarks): { segments: CnsSegment[], totalMs?: number, start?: number } {
+  const start = m.mount ?? m.init ?? m.sign ?? m.received ?? m.parsed ?? m.sdk
+  if (start === undefined) return { segments: [] }
+  const end = m.sdk ?? m.parsed ?? m.received
+  const segments: CnsSegment[] = []
+  const add = (kind: CnsSegmentKind, from?: number, to?: number) => {
+    if (from !== undefined && to !== undefined && to > from) segments.push({ kind, offset: from - start, ms: to - from })
+  }
+  if (m.sign !== undefined) { add('prep', start, m.sign); add('network', m.sign, m.received ?? end) } else add('unsplit', start, m.received ?? end)
+  if (m.received !== undefined) add('process', m.received, end)
+  const known = Object.values(m).filter(v => v !== undefined).length
+  const totalMs = known >= 2 && end !== undefined && end >= start ? end - start : undefined
+  return { segments, totalMs, start }
 }
 
 export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, string>): CnsReport {
@@ -107,9 +163,25 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
   const responses: Array<{ e: LogEntry, ok: boolean, requestId: string, blockId: string }> = []
   const requests: LogEntry[] = []
   const screens: Array<{ e: LogEntry, appId: string, name: string, previous: string }> = []
+  const inits: Stamp[] = []
+  const parsedData: Stamp[] = []
+  const sdkTracking: LogEntry[] = []
+  const signs: Array<{ e: LogEntry, path: string }> = []
+  const receives: Array<{ e: LogEntry, api: string, backend: CnsBackend }> = []
+  const sdkLogs: Record<string, number> = {}
 
   for (const e of entries) {
     if (e.kind === 'cns') {
+      const sdk = SDK_LINE.exec(e.message)
+      if (sdk) {
+        sdkLogs[sdk[1]] = (sdkLogs[sdk[1]] ?? 0) + 1
+        const payload = extractPayload(e.message)
+        const stamp = { e, payload: isObj(payload) ? payload : {} }
+        if (sdk[1] === 'init') inits.push(stamp)
+        else if (sdk[1] === 'parsedData') parsedData.push(stamp)
+        else if (sdk[1] === 'tracking') sdkTracking.push(e)
+        continue
+      }
       const metric = readMetric(e)
       if (metric) { metrics.push(metric); continue }
       const v = VARIANT.exec(e.message)
@@ -121,15 +193,61 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
     } else if (e.kind === 'screen') {
       const p = extractPayload(e.message)
       if (isObj(p)) screens.push({ e, appId: str(p.app_id), name: str(p.screen_name), previous: str(p.pre_screen_name) })
+    } else if (e.modules.includes('MMS') && e.message.includes('sign request:')) {
+      const url = SIGN.exec(e.message)?.[1]
+      if (url && CNS_PATH.test(url)) signs.push({ e, path: pathOf(url) })
+    } else if (e.modules.includes('MoMoTracker') && e.message.includes('event: ops_receive_be')) {
+      const params = parseKvMap(e.message.slice(e.message.indexOf('{')))
+      const api = str(params?.api)
+      if (params && api.startsWith('CORNERSTONE')) {
+        const duration = Number(params.duration)
+        receives.push({ e, api, backend: { status: str(params.status), errorCode: str(params.error_code), durationMs: Number.isFinite(duration) ? Math.round(duration) : undefined, entry: e.index } })
+      }
     }
   }
+
+  // Lines that belong to each HTTP request
+  const used = new Set<number>()
+  const around = new Map<number, Around>()
+  requests.forEach((q, n) => {
+    const body = isObj(q.http?.body) ? q.http!.body as Obj : {}
+    const nextRequest = requests[n + 1]
+    const sign = [...signs].reverse().find(s => !used.has(s.e.index) && s.path === q.http!.path && s.e.index < q.index && q.time - s.e.time <= WINDOW)
+    if (sign) used.add(sign.e.index)
+    const before = (sign?.e ?? q)
+    const init = [...inits].reverse().find(i => !used.has(i.e.index) && i.e.index < before.index && before.time - i.e.time <= WINDOW
+      && str(i.payload.ref_id) === str(body.ref_id) && str(i.payload.blockId) === str(body.blockId))
+    if (init) used.add(init.e.index)
+    const parsedLine = parsedData.find(p => !used.has(p.e.index) && p.e.index > q.index && (!nextRequest || p.e.index < nextRequest.index) && p.e.time - q.time <= 5000)
+    if (parsedLine) used.add(parsedLine.e.index)
+    const receive = receives.find(r => !used.has(r.e.index) && r.api === apiName(q.http!.path) && r.e.time >= q.time && r.e.time - q.time <= 1000)
+    if (receive) used.add(receive.e.index)
+    const until = nextRequest ? Math.min(nextRequest.time, q.time + 10_000) : q.time + 10_000
+    const tracking = sdkTracking.filter(t => !used.has(t.index) && t.time >= q.time && t.time <= until)
+    for (const t of tracking) used.add(t.index)
+    around.set(q.index, { sign: sign?.e, init, parsed: parsedLine, backend: receive?.backend, backendEntry: receive?.e, tracking })
+  })
 
   const bodyOf = (e: LogEntry): Obj => (isObj(e.http?.body) ? e.http!.body as Obj : {})
   const usedRequests = new Set<number>()
   const calls: CnsCall[] = []
   const lastResponseAt = new Map<string, number>()
 
-  // 1. Blocks with an SDK response: mount → (request) → response
+  const resultOf = (q: LogEntry | undefined, a: Around | undefined, sdkOk?: boolean): CnsResult => {
+    if (sdkOk !== undefined) return sdkOk ? 'success' : 'error'
+    if (a?.backend) return a.backend.status === 'success' && (a.backend.errorCode === '' || a.backend.errorCode === '0') ? 'success' : 'error'
+    const exception = q?.http?.exception.toLowerCase()
+    if (exception && exception !== 'none' && exception !== 'null') return 'error'
+    return a?.parsed ? 'success' : 'unknown'
+  }
+  const relatedOf = (q: LogEntry | undefined, a: Around | undefined) => {
+    const out: number[] = []
+    if (q) out.push(q.index)
+    if (a) for (const e of [a.sign, a.init?.e, a.parsed?.e, a.backendEntry, ...a.tracking]) if (e) out.push(e.index)
+    return out
+  }
+
+  // 1. Blocks with a mini app SDK response: mount → (request) → response
   for (const r of responses) {
     const appId = r.e.appId ?? ''
     const key = `${appId}|${r.blockId}`
@@ -140,58 +258,63 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
     const from = mount?.e.time ?? since
     const request = [...requests].reverse().find(q => !usedRequests.has(q.index) && q.time <= r.e.time && q.time >= from && str(bodyOf(q).blockId) === r.blockId)
     if (request) usedRequests.add(request.index)
+    const a = request ? around.get(request.index) : undefined
     const lastMetric = blockMetrics[blockMetrics.length - 1]
-    const startEntry = mount?.e ?? request ?? r.e
-    const start = startEntry.time
-    const related = new Set<number>([...blockMetrics.map(m => m.e.index), r.e.index])
-    if (request) related.add(request.index)
+    const marks: CnsMarks = { mount: mount?.e.time, init: a?.init?.e.time, sign: a?.sign?.time, received: request?.time, parsed: a?.parsed?.e.time, sdk: r.e.time }
+    const { segments, totalMs, start = r.e.time } = segmentsOf(marks)
+    const startEntry = [mount?.e, a?.init?.e, a?.sign, request, r.e].find(e => e && e.time === start) ?? r.e
+    const related = new Set<number>([...blockMetrics.map(m => m.e.index), r.e.index, ...relatedOf(request, a)])
     for (const v of variants) if (v.e.appId === r.e.appId && v.e.time >= start && v.e.time <= r.e.time) related.add(v.e.index)
-    const refId = lastMetric?.refId || str(bodyOf(request ?? r.e).ref_id)
     calls.push({
       id: `r${r.e.index}`,
       flow: 'app',
       appId,
       service: appLabel(appNames, appId),
-      refId,
+      refId: lastMetric?.refId || str(bodyOf(request ?? r.e).ref_id),
       blockId: r.blockId,
       packageVersion: lastMetric?.pkg ?? '',
       variant: blockMetrics.map(m => m.variant).filter(v => v && !v.startsWith('detecting')).pop()
         ?? variants.filter(v => v.e.appId === r.e.appId && v.e.time >= start && v.e.time <= r.e.time).pop()?.variant ?? '',
       requestId: r.requestId,
-      result: r.ok ? 'success' : 'error',
+      result: resultOf(request, a, r.ok),
       start,
       startClock: startEntry.clock,
-      mountTime: mount?.e.time,
-      requestTime: request?.time,
-      responseTime: r.e.time,
-      waitMs: mount && request ? request.time - mount.e.time : undefined,
-      apiMs: request ? r.e.time - request.time : undefined,
-      totalMs: mount || request ? r.e.time - start : undefined,
+      marks,
+      segments,
+      totalMs,
       requestEntry: request?.index,
-      entryIndexes: [...related].sort((a, b) => a - b),
+      entryIndexes: [...related].sort((x, y) => x - y),
       body: request?.http?.body ?? null,
+      response: a?.parsed?.payload,
+      responseEntry: a?.parsed?.e.index,
+      backend: a?.backend,
       note: request ? '' : 'Có phản hồi nhưng không thấy dòng request /app khớp blockId. Request có thể nằm ở lô log bị thiếu, hoặc block chỉ tải khi cuộn tới.',
     })
   }
 
-  // 2. Requests without an SDK response (Home, Tab Tôi, or a request by refID only)
+  // 2. Requests without a mini app SDK response (Home, Tab Tôi, or a request by refID only)
   for (const q of requests) {
     if (usedRequests.has(q.index)) continue
+    const a = around.get(q.index)
     const body = bodyOf(q)
     const flow = flowOf(q)
     const refId = str(body.ref_id) || str(body.refId)
     const blockId = str(body.blockId)
     const metric = [...metrics].reverse().find(m => m.refId === refId && m.e.time <= q.time && q.time - m.e.time < 10000)
-    const screen = [...screens].reverse().find(s => s.e.time <= q.time)
+    const marks: CnsMarks = { mount: metric?.e.time, init: a?.init?.e.time, sign: a?.sign?.time, received: q.time, parsed: a?.parsed?.e.time }
+    const { segments, totalMs, start = q.time } = segmentsOf(marks)
+    const startEntry = [metric?.e, a?.init?.e, a?.sign, q].find(e => e && e.time === start) ?? q
+    const screen = [...screens].reverse().find(s => s.e.time <= start)
     const appId = metric?.e.appId ?? screen?.appId ?? ''
     const service = metric ? appLabel(appNames, appId) : `${appLabel(appNames, appId)}${screen?.name ? ' · ' + screen.name : ''}`
-    const related = new Set<number>([q.index])
+    const related = new Set<number>(relatedOf(q, a))
     if (metric) {
       for (const m of metrics) if (m.e.appId === metric.e.appId && m.refId === refId && m.e.time <= q.time && q.time - m.e.time < 10000) related.add(m.e.index)
       for (const v of variants) if (v.e.appId === metric.e.appId && v.e.time <= q.time && q.time - v.e.time < 10000) related.add(v.e.index)
-    } else if (screen && q.time - screen.e.time < 30000) {
+    } else if (screen && start - screen.e.time < 30000) {
       related.add(screen.e.index)
     }
+    const result = resultOf(q, a)
     calls.push({
       id: `q${q.index}`,
       flow,
@@ -199,28 +322,34 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
       service,
       refId,
       blockId,
-      packageVersion: metric?.pkg ?? str(body.version),
+      packageVersion: metric?.pkg || str(a?.init?.payload.version) || str(body.version),
       variant: metric?.variant.startsWith('detecting') ? '' : metric?.variant ?? '',
       requestId: '',
-      result: 'unknown',
-      start: q.time,
-      startClock: q.clock,
-      requestTime: q.time,
-      screen: flow === 'home' && screen ? { name: screen.name, previous: screen.previous, clock: screen.e.clock, toRequestMs: q.time - screen.e.time } : undefined,
+      result,
+      start,
+      startClock: startEntry.clock,
+      marks,
+      segments,
+      totalMs,
+      screen: flow === 'home' && screen ? { name: screen.name, previous: screen.previous, clock: screen.e.clock, toRequestMs: start - screen.e.time } : undefined,
       requestEntry: q.index,
-      entryIndexes: [...related].sort((a, b) => a - b),
+      entryIndexes: [...related].sort((x, y) => x - y),
       body: q.http?.body ?? null,
-      note: flow === 'home'
-        ? 'Luồng Home không ghi phản hồi, nên chỉ đo được từ lúc vào màn hình đến lúc gọi /home.'
-        : metric
-          ? `Request${blockId ? '' : ' không có blockId'} không có dòng View Response đi kèm.`
-          : 'Màn hình này không ghi log SDK, nên không biết package, kết quả và thời gian.',
+      response: a?.parsed?.payload,
+      responseEntry: a?.parsed?.e.index,
+      backend: a?.backend,
+      note: a?.parsed ? ''
+        : flow === 'home'
+          ? 'Không có dòng cornerstone::parsedData sau request này, nên không xem được response. Thời gian chỉ đo tới lúc dòng HTTP được ghi.'
+          : metric
+            ? `Request${blockId ? '' : ' không có blockId'} không có dòng View Response hay cornerstone::parsedData đi kèm.`
+            : 'Màn hình này không ghi log SDK, nên không biết package, kết quả và thời gian.',
     })
   }
 
-  calls.sort((a, b) => a.start - b.start)
+  calls.sort((x, y) => x.start - y.start)
 
-  // Aggregate per service + refId + blockId
+// Aggregate per service + refId + blockId
   const rowMap = new Map<string, CnsServiceRow>()
   for (const c of calls) {
     const key = `${c.service}|${c.refId}|${c.blockId}`
@@ -261,9 +390,10 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
     homeRequests: requests.filter(q => flowOf(q) === 'home').length,
     appRequests: requests.filter(q => flowOf(q) === 'app').length,
     results,
-    packages: uniq(calls.filter(c => c.flow === 'app').map(c => c.packageVersion)),
+    packages: uniq(calls.map(c => c.packageVersion)),
     insights: buildInsights(calls, metrics, variants, entries, appNames),
     headers,
+    sdkLogs,
   }
 }
 
@@ -291,7 +421,19 @@ function buildInsights(calls: CnsCall[], metrics: Metric[], variants: Array<{ e:
   // Slow blocks
   const slow = calls.filter(c => (c.totalMs ?? 0) >= 3000)
   if (slow.length) {
-    out.push({ level: 'warning', title: `${slow.length} block mất hơn 3 giây.`, text: slow.map(c => `${c.blockId} ${s(c.totalMs!)}`).join(' · ') + (slow.some(c => c.requestTime === undefined) ? '. Không thấy request của các block này, có thể block chỉ tải khi cuộn tới.' : '') })
+    out.push({ level: 'warning', title: `${slow.length} block mất hơn 3 giây.`, text: slow.map(c => `${c.blockId} ${s(c.totalMs!)}`).join(' · ') + (slow.some(c => c.requestEntry === undefined) ? '. Không thấy request của các block này, có thể block chỉ tải khi cuộn tới.' : '') })
+  }
+
+  // Waiting before the request leaves (init or mount → sign)
+  const slowPrep = calls.filter(c => c.segments.some(g => g.kind === 'prep' && g.ms >= 1000))
+  if (slowPrep.length) {
+    out.push({ level: 'warning', title: `${slowPrep.length} lần chờ hơn 1 giây trước khi gửi request.`, text: slowPrep.map(c => `${c.blockId || c.refId} lúc ${c.startClock.slice(0, 8)}: ${s(c.segments.find(g => g.kind === 'prep')!.ms)}`).join(' · ') + '. Tính từ cornerstone::init (hoặc lúc gắn block) tới dòng ký request (MMS sign).' })
+  }
+
+  // Backend errors reported by ops_receive_be
+  const backendErrors = calls.filter(c => c.backend && c.result === 'error' && c.backend.errorCode && c.backend.errorCode !== '0')
+  if (backendErrors.length) {
+    out.push({ level: 'danger', title: `${backendErrors.length} lần backend trả mã lỗi.`, text: backendErrors.map(c => `${c.blockId || c.refId}: error_code ${c.backend!.errorCode}`).join(' · ') })
   }
 
   // Variant detection time
@@ -305,7 +447,7 @@ function buildInsights(calls: CnsCall[], metrics: Metric[], variants: Array<{ e:
   // Requests without a logged response
   const unknown = calls.filter(c => c.result === 'unknown')
   if (unknown.length) {
-    out.push({ level: 'info', title: `${unknown.length} request không có log phản hồi.`, text: [...new Set(unknown.map(c => c.service))].join(', ') + '. Bật miniapp-cnssdk-logger ở các màn này thì mới đo được.' })
+    out.push({ level: 'info', title: `${unknown.length} request không có log phản hồi.`, text: [...new Set(unknown.map(c => c.service))].join(', ') + '. Không có View Response hay cornerstone::parsedData sau các request này.' })
   }
 
   // The Cornerstone widget bundle reporting 0 ms
@@ -313,4 +455,44 @@ function buildInsights(calls: CnsCall[], metrics: Metric[], variants: Array<{ e:
   if (zero.length) out.push({ level: 'info', title: 'Widget vn.momo.cornerstone báo "Load time: 0 ms".', text: `${zero.length} lần. Có thể chỉ số này đang đo sai; xem các dòng BundleLoad quanh ${zero[0].clock}.` })
 
   return out
+}
+
+export type CnsLineTone = 'req' | 'res' | 'sdk' | 'send' | 'be' | 'screen' | 'error'
+
+/** What a line means in a Cornerstone call, for tags in the call detail and the log viewer. */
+export function cnsLineRole(e: LogEntry): { label: string, tone: CnsLineTone } | null {
+  if (isCnsRequest(e)) return { label: 'Request', tone: 'req' }
+  const sdk = SDK_LINE.exec(e.message)
+  if (sdk) {
+    if (sdk[1] === 'parsedData') return { label: 'Response', tone: 'res' }
+    return { label: `SDK ${sdk[1]}`, tone: 'sdk' }
+  }
+  if (e.kind === 'cns') {
+    if (/View Error Response/.test(e.message)) return { label: 'SDK lỗi', tone: 'error' }
+    if (/View Success Response/.test(e.message)) return { label: 'SDK xong', tone: 'res' }
+    return { label: 'SDK', tone: 'sdk' }
+  }
+  if (e.modules.includes('MMS') && e.message.includes('sign request:') && CNS_PATH.test(e.message)) return { label: 'Gửi đi', tone: 'send' }
+  if (e.modules.includes('MoMoTracker') && /ops_receive_be/.test(e.message)) return { label: 'Tracking BE', tone: 'be' }
+  if (e.kind === 'screen') return { label: 'Màn hình', tone: 'screen' }
+  return null
+}
+
+/** A short line for a cornerstone:: SDK entry: what was asked for, or what came back. */
+export function sdkSummary(e: LogEntry): string {
+  const name = SDK_LINE.exec(e.message)?.[1]
+  const p = extractPayload(e.message)
+  if (!name || !isObj(p)) return e.message.slice(0, 200)
+  if (name === 'init') return ['ref_id ' + (str(p.ref_id) || '—'), str(p.blockId) && 'blockId ' + str(p.blockId), str(p.version) && 'version ' + str(p.version), str(p.api_version)].filter(Boolean).join(' · ')
+  if (name === 'parsedData') {
+    const list = (v: unknown) => (Array.isArray(v) ? v : [])
+    const blocks = [...list(p.first_loads), ...list(p.lazy_loads)].map(b => (isObj(b) ? str(b.block_id) || str(b.templateType) || str(b.type) : '')).filter(Boolean)
+    return `first_loads ${list(p.first_loads).length} · lazy_loads ${list(p.lazy_loads).length}${blocks.length ? ' · ' + [...new Set(blocks)].slice(0, 6).join(', ') : ''}${p['(log bị cắt)'] ? ' · log bị cắt' : ''}`
+  }
+  if (name === 'tracking') {
+    const events = Array.isArray(p.events) ? p.events : []
+    const names = events.map(ev => (isObj(ev) && isObj(ev.trackify) ? str(ev.trackify.component_name) || str(ev.trackify.app_id) : '')).filter(Boolean)
+    return `${events.length} sự kiện${names.length ? ' · ' + [...new Set(names)].slice(0, 4).join(', ') : ''}`
+  }
+  return e.message.slice(0, 200)
 }

@@ -622,7 +622,7 @@
 
   li {
     display: grid;
-    grid-template-columns: 92px 64px 84px minmax(0, 1fr);
+    grid-template-columns: 92px 64px 100px minmax(0, 1fr);
     gap: var(--space-2);
     align-items: start;
     padding: 6px var(--space-3);
@@ -872,3 +872,78 @@ $dbg-types: (nav: var(--fl-c5), bridge: var(--fl-c7), api: var(--info), render: 
 .dbg-detail-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .dbg-detail-body { flex: 1; min-height: 0; padding: var(--space-3) var(--space-4); overflow: auto; }
 [data-theme='dark'] .dbg-type.t-render { color: #ff7ab8; }
+
+/* ---------- Cornerstone request / response ---------- */
+.wf-process { background: var(--success); }
+.wf-unsplit { background: color-mix(in srgb, var(--primary) 55%, var(--surface)); }
+
+/* Request = amber, Response = green, like the log viewers people already use */
+.tag.cns-req { background: var(--warning-soft); color: var(--warning); }
+.tag.cns-res { background: var(--success-soft); color: var(--success); }
+.tag.cns-send { background: color-mix(in srgb, var(--warning) 8%, transparent); color: var(--warning); }
+.tag.cns-be { background: var(--info-soft, color-mix(in srgb, var(--info) 12%, transparent)); color: var(--info); }
+.tag.cns-error { background: var(--danger-soft); color: var(--danger); }
+.tag.cns-sdk { background: var(--primary-soft); color: var(--primary-text); }
+
+.fl-timing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px var(--space-4);
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+
+  span { display: inline-flex; gap: 6px; align-items: center; }
+  i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; }
+  strong { color: var(--text); font-variant-numeric: tabular-nums; &.is-danger { color: var(--danger); } }
+}
+
+.fl-reqres {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+
+  h4 { display: flex; gap: 6px; align-items: center; }
+  .fl-code { max-height: 520px; overflow: auto; }
+  @media (max-width: 1100px) { grid-template-columns: 1fr; }
+}
+
+.fl-sdk-chips { padding: 0 var(--space-5) var(--space-3); }
+
+.fl-sdk-list {
+  list-style: none;
+  border-top: 1px solid var(--border);
+
+  li { border-bottom: 1px solid var(--border); &:last-child { border-bottom: 0; } }
+}
+
+.fl-sdk-row {
+  display: grid;
+  grid-template-columns: 92px 110px minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  padding: 7px var(--space-5);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover { background: var(--surface-2); }
+  .tag { justify-self: start; }
+}
+
+.fl-sdk-sum { overflow: hidden; font-family: var(--font-code); text-overflow: ellipsis; white-space: nowrap; }
+.fl-sdk-body { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-5) var(--space-4); font-size: var(--text-sm); }
+
+/* Log viewer: Cornerstone request / response rows */
+.fl-line.role-req .fl-line-kind { color: var(--warning); }
+.fl-line.role-res .fl-line-kind { color: var(--success); }
+.fl-pair { display: flex; gap: var(--space-2); align-items: center; margin: 0 0 var(--space-3); font-size: var(--text-sm); }
+[data-theme='dark'] .wf-wait { background: color-mix(in srgb, var(--primary) 45%, var(--surface)); }

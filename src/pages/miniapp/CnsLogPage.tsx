@@ -4,7 +4,8 @@ import { useFeedbackLog, type LoadedLog } from '../../context/FeedbackLogContext
 import { LogDropzone, LogFileBar, MaskedText } from '../../components/miniapp/LogImport'
 import JsonTree from '../../components/miniapp/JsonTree'
 import { fmt } from '../../lib/feedbackLog/analyze'
-import type { CnsCall, CnsFlow, CnsResult } from '../../lib/feedbackLog/cornerstone'
+import { cnsLineRole, sdkSummary, type CnsCall, type CnsFlow, type CnsResult, type CnsSegmentKind } from '../../lib/feedbackLog/cornerstone'
+import { extractPayload } from '../../lib/feedbackLog/parse'
 import { logLink } from './FeedbackLogPage'
 import '../../styles/miniapp.scss'
 
@@ -59,6 +60,8 @@ function CnsReportView({ log }: { log: LoadedLog }) {
 
       <CallDetail log={log} />
 
+      <SdkLogs log={log} />
+
       <section className="panel fl-flush" aria-labelledby="svc-h">
         <div className="fl-panel-head">
           <h2 id="svc-h" className="fl-h2">Service, refID, blockID</h2>
@@ -107,26 +110,36 @@ function Kpi({ value, label, note, tone }: { value: number, label: string, note?
   )
 }
 
-const SCALE_MS = 1000
+const SEGMENT: Record<CnsSegmentKind, { label: string, cls: string }> = {
+  prep: { label: 'Chuẩn bị: init hoặc gắn block → gửi request', cls: 'wf-wait' },
+  network: { label: 'Mạng: gửi → nhận response', cls: 'wf-api' },
+  process: { label: 'Xử lý: nhận → parse xong / block hiện', cls: 'wf-process' },
+  unsplit: { label: 'Gắn block → nhận response (log không có mốc gửi)', cls: 'wf-unsplit' },
+}
+const STEPS = [1000, 2000, 5000, 10000, 30000]
 
 function Waterfall({ calls }: { calls: CnsCall[] }) {
   const rows = [...calls].sort((a, b) => (a.totalMs ?? Infinity) - (b.totalMs ?? Infinity) || a.start - b.start)
-  const w = (ms: number) => `${Math.min(ms / SCALE_MS, 1) * 100}%`
-  const slow = rows.filter(c => (c.totalMs ?? 0) > SCALE_MS).length
   const timed = rows.filter(c => c.totalMs !== undefined)
+  // Scale fits most calls; the slowest ones get an overflow mark
+  const sorted = timed.map(c => c.totalMs!).sort((a, b) => a - b)
+  const p80 = sorted[Math.floor(sorted.length * 0.8)] ?? 0
+  const scale = STEPS.find(s => s >= p80) ?? STEPS[STEPS.length - 1]
+  const w = (ms: number) => `${Math.min(ms / scale, 1) * 100}%`
+  const slow = timed.filter(c => c.totalMs! > 1000).length
+  const used = new Set(rows.flatMap(c => c.segments.map(g => g.kind)))
   const title = timed.length
-    ? `${timed.length} block có thời gian${slow ? `, ${slow} block vượt 1 giây` : ', đều dưới 1 giây'}`
-    : 'Chưa block nào có đủ mốc để đo thời gian'
+    ? `${timed.length} lần gọi có thời gian${slow ? `, ${slow} lần vượt 1 giây` : ', đều dưới 1 giây'}`
+    : 'Chưa lần gọi nào có đủ mốc để đo thời gian'
   return (
     <section className="panel" aria-labelledby="wf-h">
       <h2 id="wf-h" className="fl-h2">{title}</h2>
       <div className="fl-legend">
-        <span><i className="wf-wait" />Gắn block → gọi API</span>
-        <span><i className="wf-api" />API → có phản hồi</span>
-        <span><i className="wf-error" />Phản hồi lỗi</span>
+        {(Object.keys(SEGMENT) as CnsSegmentKind[]).filter(k => used.has(k)).map(k => <span key={k}><i className={SEGMENT[k].cls} />{SEGMENT[k].label}</span>)}
+        <span><i className="wf-error" />Lỗi</span>
         <span><i className="wf-unknown" />Không có log phản hồi</span>
       </div>
-      <div className="fl-wf-axis"><span>Block · lúc</span><span className="fl-wf-scale"><span>0</span><span>250 ms</span><span>500 ms</span><span>750 ms</span><span>1 s</span></span><span className="num">Tổng</span></div>
+      <div className="fl-wf-axis"><span>Block · lúc</span><span className="fl-wf-scale">{[0, 0.25, 0.5, 0.75, 1].map(f => <span key={f}>{f ? fmt.ms(scale * f) : '0'}</span>)}</span><span className="num">Tổng</span></div>
       <ul className="fl-wf">
         {rows.map(c => {
           const err = c.result === 'error'
@@ -138,21 +151,19 @@ function Waterfall({ calls }: { calls: CnsCall[] }) {
                 <span className="fl-muted">{c.service} · {c.startClock.slice(0, 8)}</span>
               </span>
               <span className="fl-wf-track">
-                {total === undefined ? <span className="wf-unknown" style={{ left: 0, width: '100%' }} />
-                  : c.waitMs !== undefined && c.apiMs !== undefined ? (
-                    <>
-                      <span className="wf-wait" style={{ left: 0, width: w(c.waitMs) }} />
-                      <span className={err ? 'wf-error' : 'wf-api'} style={{ left: w(c.waitMs), width: w(c.apiMs) }} />
-                    </>
-                  ) : <span className={err ? 'wf-error' : 'wf-api'} style={{ left: 0, width: w(total) }} />}
-                {total !== undefined && total > SCALE_MS && <span className="wf-overflow" />}
+                {total === undefined || !c.segments.length ? <span className="wf-unknown" style={{ left: 0, width: '100%' }} />
+                  : c.segments.map((g, i) => (
+                    <span key={i} title={`${SEGMENT[g.kind].label}: ${fmt.ms(g.ms)}`} className={err && (g.kind === 'network' || g.kind === 'unsplit') ? 'wf-error' : SEGMENT[g.kind].cls}
+                      style={{ left: w(g.offset), width: w(g.ms) }} />
+                  ))}
+                {total !== undefined && total > scale && <span className="wf-overflow" />}
               </span>
-              <span className={`num fl-wf-total${err ? ' is-danger' : total !== undefined && total > SCALE_MS ? ' is-warning' : ''}`}>{total === undefined ? 'không rõ' : fmt.ms(total)}</span>
+              <span className={`num fl-wf-total${err ? ' is-danger' : total !== undefined && total > 1000 ? ' is-warning' : ''}`}>{total === undefined ? 'không rõ' : fmt.ms(total)}</span>
             </li>
           )
         })}
       </ul>
-      <p className="fl-note">Mốc "gắn block" là dòng <code>package_version_metric</code> đầu tiên; mốc phản hồi là <code>View Success/Error Response</code>. Log không có trường thời lượng nên thời gian được ghép từ các mốc này. Thanh có vạch ở cuối là vượt 1 giây.</p>
+      <p className="fl-note">Mốc gửi là dòng ký request (<code>MMS sign request</code>). Dòng <code>[Module: HTTP]</code> được ghi khi đã có response, nên là mốc nhận. Mốc xong là <code>cornerstone::parsedData</code> hoặc <code>View Success/Error Response</code>. Log không có trường thời lượng; thời gian ghép từ các mốc này. Thanh có vạch ở cuối là vượt thang {fmt.ms(scale)}.</p>
     </section>
   )
 }
@@ -173,7 +184,7 @@ function CallDetail({ log }: { log: LoadedLog }) {
     <section className="panel fl-flush" aria-labelledby="flow-h">
       <div className="fl-panel-head">
         <h2 id="flow-h" className="fl-h2">Log chi tiết theo API</h2>
-        <span className="fl-muted">Bấm một request để xem các dòng log liên quan, body và header</span>
+        <span className="fl-muted">Bấm một request để xem request, response, các mốc thời gian và dòng log liên quan</span>
       </div>
       <div className="tabs fl-flow-tabs" role="tablist" aria-label="Luồng API">
         {flows.map(f => {
@@ -189,8 +200,8 @@ function CallDetail({ log }: { log: LoadedLog }) {
       </div>
       <p className="fl-muted fl-flow-desc">
         {flow === 'app'
-          ? 'Mini app gọi theo refID và blockID, mỗi block một request. SDK trong mini app ghi thêm package_version_metric và View Response, nên đo được thời gian.'
-          : 'Home gọi một lần cho cả trang theo ref_id HomeScreen, không có blockId. Home không ghi View Response.'}
+          ? 'Mini app gọi theo refID và blockID, mỗi block một request. Tùy bản app, log có thêm package_version_metric, View Response (SDK trong mini app) và cornerstone::init / parsedData (SDK Cornerstone tự ghi).'
+          : 'Home gọi một lần cho cả trang theo ref_id HomeScreen, không có blockId. Response chỉ xem được khi log có dòng cornerstone::parsedData.'}
       </p>
       {!list.length ? <p className="fl-empty">Không có request nào ở luồng này.</p> : (
         <div className="fl-calls">
@@ -201,7 +212,7 @@ function CallDetail({ log }: { log: LoadedLog }) {
                 <span className="fl-call-name"><strong>{c.service}</strong><code>{c.refId}{c.blockId ? ` / ${c.blockId}` : ''}</code></span>
                 <span className="fl-call-res">
                   <span className={`tag ${RESULT[c.result].cls}`}>{RESULT[c.result].label}</span>
-                  <span className={c.result === 'error' ? 'is-danger' : ''}>{c.totalMs !== undefined ? fmt.ms(c.totalMs) : c.screen ? `+${fmt.ms(c.screen.toRequestMs)}` : '—'}</span>
+                  <span className={c.result === 'error' ? 'is-danger' : ''}>{c.totalMs !== undefined ? fmt.ms(c.totalMs) : '—'}</span>
                 </span>
               </button>
             ))}
@@ -213,26 +224,44 @@ function CallDetail({ log }: { log: LoadedLog }) {
                 {[['refID', current.refId], ['package', current.packageVersion], ['variant', current.variant], ['requestId', current.requestId], ['appId', current.appId]]
                   .filter(([, v]) => v).map(([k, v]) => <span key={k}>{k} <code>{v}</code></span>)}
               </div>
+              {(current.segments.length > 0 || current.backend) && (
+                <div className="fl-timing">
+                  {current.segments.map((g, i) => <span key={i}><i className={SEGMENT[g.kind].cls} />{SEGMENT[g.kind].label.split(':')[0]} <strong>{fmt.ms(g.ms)}</strong></span>)}
+                  {current.totalMs !== undefined && <span>Tổng <strong>{fmt.ms(current.totalMs)}</strong></span>}
+                  {current.backend && <span title="MoMoTracker ops_receive_be">Backend <strong className={current.result === 'error' ? 'is-danger' : ''}>{current.backend.status || '—'} · error_code {current.backend.errorCode || '—'}{current.backend.durationMs !== undefined ? ` · ${fmt.ms(current.backend.durationMs)}` : ''}</strong></span>}
+                </div>
+              )}
               <h4>Dòng log liên quan</h4>
               <ol className="fl-related">
                 {current.entryIndexes.map(i => {
                   const e = entries[i]
-                  const t0 = current.mountTime ?? current.requestTime ?? e.time
-                  const d = e.time - t0
-                  const isErr = /Error Response/.test(e.message)
+                  const d = e.time - current.start
+                  const role = cnsLineRole(e)
+                  const text = e.http ? `${e.http.method} ${e.http.path} · exception: ${e.http.exception || '—'} (ghi khi đã có response)`
+                    : /^cornerstone::/.test(e.message) ? `${/^cornerstone::\w+/.exec(e.message)![0]} · ${sdkSummary(e)}`
+                      : e.message.replace(/^\[\d+\]\[miniapp-cnssdk-logger\]\[\w+\]\s*/, '').replace(/^\[MMS\]: MMSecurityRequestBodyDecorator >> process >> /, '').slice(0, 240)
                   return (
-                    <li key={i} className={isErr ? 'is-error' : ''}>
+                    <li key={i} className={role?.tone === 'error' ? 'is-error' : ''}>
                       <span className="fl-line-time">{e.clock}</span>
                       <span className="fl-rel-d">{d >= 0 ? '+' : '−'}{Math.abs(d)}</span>
-                      <span className="tag">{e.kind === 'http' ? 'HTTP' : e.kind === 'screen' ? 'Màn hình' : 'SDK'}</span>
-                      <Link to={logLink(i)} className="fl-rel-msg">{e.http ? `${e.http.method} ${e.http.path} · exception: ${e.http.exception || '—'}` : e.message.replace(/^\[\d+\]\[miniapp-cnssdk-logger\]\[\w+\]\s*/, '').slice(0, 240)}</Link>
+                      <span className={`tag cns-${role?.tone ?? 'sdk'}`}>{role?.label ?? 'Log'}</span>
+                      <Link to={logLink(i)} className="fl-rel-msg">{text}</Link>
                     </li>
                   )
                 })}
               </ol>
               {current.note && <p className="notice fl-call-note">{current.note}</p>}
-              <h4>Request body</h4>
-              {current.body ? <div className="fl-code"><JsonTree key={current.id} value={current.body} /></div> : <p className="fl-muted">Không có dòng request trong log.</p>}
+              <div className="fl-reqres">
+                <div>
+                  <h4><span className="tag cns-req">Request</span> body</h4>
+                  {current.body ? <div className="fl-code"><JsonTree key={`q${current.id}`} value={current.body} /></div> : <p className="fl-muted">Không có dòng request trong log.</p>}
+                </div>
+                <div>
+                  <h4><span className="tag cns-res">Response</span> cornerstone::parsedData{current.responseEntry !== undefined && <> · <Link to={logLink(current.responseEntry)}>mở dòng log</Link></>}</h4>
+                  {current.response ? <div className="fl-code"><JsonTree key={`r${current.id}`} value={current.response} openDepth={2} /></div>
+                    : <p className="fl-muted">Log không có response của request này. Tầng HTTP chỉ ghi request; response chỉ có khi SDK Cornerstone ghi cornerstone::parsedData.</p>}
+                </div>
+              </div>
               {headers.length > 0 && (
                 <>
                   <h4>Header (của request Cornerstone đầu tiên)</h4>
@@ -245,6 +274,54 @@ function CallDetail({ log }: { log: LoadedLog }) {
           )}
         </div>
       )}
+    </section>
+  )
+}
+
+const SDK_NAMES: Record<string, string> = { init: 'init: bắt đầu gọi', parsedData: 'parsedData: response', tracking: 'tracking: sự kiện gửi đi' }
+
+/** Every line the Cornerstone SDK wrote itself, for the Cornerstone team to read as is. */
+function SdkLogs({ log }: { log: LoadedLog }) {
+  const counts = log.cns.sdkLogs
+  const names = Object.keys(counts)
+  const [name, setName] = useState('')
+  const [openIndex, setOpenIndex] = useState<number | null>(null)
+  if (!names.length) return null
+  const lines = log.parsed.entries.filter(e => /^cornerstone::\w+/.test(e.message) && (!name || e.message.startsWith(`cornerstone::${name}`)))
+  const total = names.reduce((n, k) => n + counts[k], 0)
+  return (
+    <section className="panel fl-flush" aria-labelledby="sdk-h">
+      <div className="fl-panel-head">
+        <h2 id="sdk-h" className="fl-h2">Log Cornerstone SDK tự ghi · {total} dòng</h2>
+        <span className="fl-muted">Dòng <code>[Method: CORNERSTONE] cornerstone::…</code>, giữ nguyên nội dung (đã che dữ liệu nhạy cảm)</span>
+      </div>
+      <div className="dbg-chips fl-sdk-chips" role="tablist" aria-label="Loại log SDK">
+        <button type="button" role="tab" aria-selected={!name} className={`dbg-chip${!name ? ' is-on' : ''}`} onClick={() => setName('')}>Tất cả <span>{total}</span></button>
+        {names.map(k => <button key={k} type="button" role="tab" aria-selected={name === k} className={`dbg-chip${name === k ? ' is-on' : ''}`} onClick={() => setName(k)}>{SDK_NAMES[k] ?? k} <span>{counts[k]}</span></button>)}
+      </div>
+      <ol className="fl-sdk-list">
+        {lines.map(e => {
+          const kind = /^cornerstone::(\w+)/.exec(e.message)![1]
+          const role = cnsLineRole(e)
+          const open = openIndex === e.index
+          return (
+            <li key={e.index}>
+              <button type="button" className="fl-sdk-row" aria-expanded={open} onClick={() => setOpenIndex(open ? null : e.index)}>
+                <span className="fl-line-time">{e.clock}</span>
+                <span className={`tag cns-${role?.tone ?? 'sdk'}`}>{kind}</span>
+                <span className="fl-sdk-sum">{sdkSummary(e)}</span>
+                <span className="fl-muted">{open ? 'Thu gọn' : 'Xem JSON'}</span>
+              </button>
+              {open && (
+                <div className="fl-sdk-body">
+                  <div className="fl-code"><JsonTree value={extractPayload(e.message) ?? e.message} openDepth={2} /></div>
+                  <Link to={logLink(e.index)}>Mở dòng {e.line} trong Xem log</Link>
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ol>
     </section>
   )
 }

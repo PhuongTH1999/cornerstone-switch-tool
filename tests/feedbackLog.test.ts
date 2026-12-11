@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { MASK, maskSecrets } from '../src/lib/feedbackLog/mask'
-import { entryFields, extractPayload, parseKvMap, parseLog } from '../src/lib/feedbackLog/parse'
+import { TRUNCATED_KEY, entryFields, tryJson, extractPayload, parseKvMap, parseLog, tryTruncatedJson } from '../src/lib/feedbackLog/parse'
 import { analyzeLog } from '../src/lib/feedbackLog/analyze'
-import { analyzeCornerstone } from '../src/lib/feedbackLog/cornerstone'
+import { analyzeCornerstone, cnsLineRole, segmentsOf } from '../src/lib/feedbackLog/cornerstone'
 
 // Synthetic log: same shapes as a real feedback log, no real user data.
 const text = readFileSync(new URL('./fixtures/feedback-log-sample.yml', import.meta.url), 'utf8')
@@ -13,7 +13,7 @@ const overview = analyzeLog(parsed)
 const cns = analyzeCornerstone(parsed, overview.appNames)
 
 test('parses lines, batches, prefixes and time', () => {
-  assert.equal(parsed.entries.length, 16)
+  assert.equal(parsed.entries.length, 22)
   assert.equal(parsed.batches, 2)
   assert.equal(parsed.timezone, 'GMT+07:00')
   const first = parsed.entries[0]
@@ -44,6 +44,11 @@ test('masks secrets everywhere: headers, bodies, phones, query tokens, User-Agen
   assert.ok(all.includes('"device_os":"ANDROID"'))
   assert.equal(maskSecrets('{"isEnableNonTokenFeedback":true,"errorCode":4434}').count, 0)
   assert.equal(maskSecrets('token=abc12345&x=1').text, `token=${MASK}&x=1`)
+  // Pairs inside a nested map, values cut off at the end of a line, keys that end in phone
+  assert.equal(maskSecrets('{v=16, headers={wbSign=AAAA, x=1}}').text, `{v=16, headers={wbSign=${MASK}, x=1}}`)
+  assert.equal(maskSecrets('{headers={wbmw=AAAA, wbmbk=BBBB}}').text, `{headers={wbmw=${MASK}, wbmbk=${MASK}}}`)
+  assert.equal(maskSecrets('{"wbmtd":"abcdefgh Log message truncated').text, `{"wbmtd":"${MASK}"`)
+  assert.equal(maskSecrets('{"source_agent_phone":"-12345678","bank":"970422"}').text, `{"source_agent_phone":"${MASK}","bank":"970422"}`)
 })
 
 test('HTTP header with the logger\'s own "****" pairs is still parsed', () => {
@@ -97,25 +102,25 @@ test('overview: issues, ranked with the feedback mini app first', () => {
   assert.deepEqual(app.cnsPackages, ['1.0.4-cns-rc.9'])
 })
 
-test('cornerstone: block timing split at the request, Home without response', () => {
-  assert.equal(cns.requestCount, 2)
-  assert.equal(cns.homeRequests, 1)
+test('cornerstone: block timing split at the HTTP line, Home without response', () => {
+  assert.equal(cns.requestCount, 3)
+  assert.equal(cns.homeRequests, 2)
   const block = cns.calls.find(c => c.blockId === 'pl_ref_block_2')!
   assert.equal(block.result, 'error')
   assert.equal(block.service, 'Ví Trả Sau')
   assert.equal(block.packageVersion, '1.0.4-cns-rc.9')
   assert.equal(block.variant, 'V5')
-  assert.equal(block.waitMs, 500)
-  assert.equal(block.apiMs, 250)
+  // No sign line in this part of the log: mount → HTTP line cannot be split into prep and network
+  assert.deepEqual(block.segments, [{ kind: 'unsplit', offset: 0, ms: 500 }, { kind: 'process', offset: 500, ms: 250 }])
   assert.equal(block.totalMs, 750)
   assert.equal(block.entryIndexes.length, 4)
-  const home = cns.calls.find(c => c.flow === 'home')!
+  const home = cns.calls.find(c => c.flow === 'home' && !c.response)!
   assert.equal(home.result, 'unknown')
   assert.equal(home.service, 'MoMo · Home')
   assert.equal(home.screen?.toRequestMs, 250)
   assert.deepEqual(cns.refIds.sort(), ['HomeScreen', 'pl_ref'])
   assert.deepEqual(cns.blockIds, ['pl_ref_block_2'])
-  assert.deepEqual(cns.results, { success: 0, error: 1, unknown: 1 })
+  assert.deepEqual(cns.results, { success: 1, error: 1, unknown: 1 })
   assert.ok(cns.insights.some(i => i.level === 'danger'))
   // Header shown on the page: secrets masked, logger placeholders dropped
   assert.equal(cns.headers.find(h => h.key === 'authorization')?.masked, true)
@@ -124,4 +129,44 @@ test('cornerstone: block timing split at the request, Home without response', ()
 
 test('empty or foreign text gives no entries', () => {
   assert.equal(parseLog('hello\nworld').entries.length, 0)
+})
+
+test('cornerstone: SDK self-logs give the response and the moments of a call', () => {
+  const call = cns.calls.find(c => c.flow === 'home' && c.response)!
+  assert.equal(call.result, 'success')
+  assert.equal(call.packageVersion, '0.1.14-rc-55.2')
+  // init 32.000 → sign 33.000 → HTTP line (response back) 33.600 → parsedData 33.700
+  assert.deepEqual(call.segments.map(g => [g.kind, g.ms]), [['prep', 1000], ['network', 600], ['process', 100]])
+  assert.equal(call.totalMs, 1700)
+  assert.deepEqual(call.backend && { ...call.backend, entry: 0 }, { status: 'success', errorCode: '0', durationMs: 598, entry: 0 })
+  const response = call.response as Record<string, unknown>
+  assert.deepEqual(response.first_loads, [])
+  assert.equal(response[TRUNCATED_KEY], 'phần sau không có trong file log')
+  assert.equal(call.entryIndexes.length, 6, 'init, sign, request, ops, parsedData, tracking')
+  assert.deepEqual(cns.sdkLogs, { init: 1, parsedData: 1, tracking: 1 })
+  assert.ok(cns.insights.some(i => i.title.includes('chờ hơn 1 giây')))
+  // Self-logging service lines are shown, never hidden as background noise
+  const init = parsed.entries.find(e => e.message.startsWith('cornerstone::init'))!
+  assert.equal(init.kind, 'cns')
+  assert.equal(init.service, 'CORNERSTONE')
+  assert.equal(init.noise, false)
+  assert.equal(init.important, true)
+  assert.equal(cnsLineRole(parsed.entries[call.requestEntry!])?.tone, 'req')
+  assert.equal(cnsLineRole(parsed.entries[call.responseEntry!])?.tone, 'res')
+})
+
+test('logger placeholders: bare **** pairs are repaired too', () => {
+  assert.deepEqual(tryJson('{"a":1,****,****,"b":"x"}'), { a: 1, '****1': MASK, '****2': MASK, b: 'x' })
+})
+
+test('truncated JSON keeps complete values and closes brackets', () => {
+  assert.deepEqual(tryTruncatedJson('{"a":1,"b":[{"c":"x"},{"d":"cut her'), { a: 1, b: [{ c: 'x' }], [TRUNCATED_KEY]: 'phần sau không có trong file log' })
+  assert.deepEqual(tryTruncatedJson('{"a":{"b":2}}'), { a: { b: 2 } })
+  assert.equal(tryTruncatedJson('{"a'), undefined)
+})
+
+test('segments: only known moments are used', () => {
+  assert.deepEqual(segmentsOf({ received: 10 }).segments, [])
+  assert.equal(segmentsOf({ received: 10 }).totalMs, undefined)
+  assert.deepEqual(segmentsOf({ init: 0, sign: 5, received: 20 }).segments.map(g => g.kind), ['prep', 'network'])
 })

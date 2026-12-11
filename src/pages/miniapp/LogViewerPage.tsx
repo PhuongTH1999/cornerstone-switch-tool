@@ -6,6 +6,7 @@ import JsonTree from '../../components/miniapp/JsonTree'
 import { entryFields, type LogEntry } from '../../lib/feedbackLog/parse'
 import { appLabel, shortAppId } from '../../lib/feedbackLog/analyze'
 import { copyText } from '../../lib/clipboard'
+import { cnsLineRole } from '../../lib/feedbackLog/cornerstone'
 import '../../styles/miniapp.scss'
 
 const PAGE = 400
@@ -28,7 +29,18 @@ export default function LogViewerPage() {
   )
 }
 
-const sourceOf = (e: LogEntry, names: Record<string, string>) => (e.http ? e.http.method : e.appId ? appLabel(names, e.appId) : e.modules[e.modules.length - 1] ?? '')
+const sourceOf = (e: LogEntry, names: Record<string, string>) => (e.http ? e.http.method : e.appId ? appLabel(names, e.appId) : e.service ?? e.modules[e.modules.length - 1] ?? '')
+
+/** Cornerstone request / response lines get their own label and colour. */
+function kindOf(e: LogEntry): { label: string, cls: string } {
+  if (e.kind === 'http' || e.kind === 'cns') {
+    const role = cnsLineRole(e)
+    if (role?.tone === 'req') return { label: 'CNS request', cls: ' role-req' }
+    if (role?.tone === 'res' && e.message.startsWith('cornerstone::')) return { label: 'CNS response', cls: ' role-res' }
+    if (e.message.startsWith('cornerstone::')) return { label: `CNS ${/^cornerstone::(\w+)/.exec(e.message)![1]}`, cls: '' }
+  }
+  return { label: KIND_LABEL[e.kind], cls: '' }
+}
 
 /** +120, +1,4 s; lines are sometimes written out of order, so the gap can be negative. */
 const gapText = (gap: number) => {
@@ -112,13 +124,14 @@ function Viewer({ log }: { log: LoadedLog }) {
           {shown.map((e, i) => {
             const prev = shown[i - 1]
             const gap = prev ? e.time - prev.time : 0
+            const kind = kindOf(e)
             return (
               <div key={e.index}>
                 {prev && prev.batch !== e.batch && <div className="fl-batch">Lô {e.batch}</div>}
-                <div id={`line-${e.index}`} data-index={e.index} role="option" aria-selected={e.index === selected?.index} className={`fl-line kind-${e.kind}${e.level === 'ERROR' ? ' is-error' : ''}`} onClick={() => select(e)}>
+                <div id={`line-${e.index}`} data-index={e.index} role="option" aria-selected={e.index === selected?.index} className={`fl-line kind-${e.kind}${kind.cls}${e.level === 'ERROR' ? ' is-error' : ''}`} onClick={() => select(e)}>
                   <span className="fl-line-time">{e.clock}</span>
                   <span className={`fl-line-gap${gap >= 5000 ? ' is-long' : ''}`}>{prev ? gapText(gap) : ''}</span>
-                  <span className="fl-line-kind">{KIND_LABEL[e.kind]}</span>
+                  <span className="fl-line-kind">{kind.label}</span>
                   <span className="fl-line-src" title={e.appId ?? e.modules.join(' › ')}>{sourceOf(e, names)}</span>
                   <span className="fl-line-msg">{e.http ? e.http.path : e.message.slice(0, 220)}</span>
                 </div>
@@ -134,7 +147,7 @@ function Viewer({ log }: { log: LoadedLog }) {
             <>
               <div className="fl-detail-head">
                 <div>
-                  <strong>{selected.clock}</strong> <span className="tag">{KIND_LABEL[selected.kind]}</span> <span className="tag">{selected.level}</span>
+                  <strong>{selected.clock}</strong> <span className="tag">{kindOf(selected).label}</span> <span className="tag">{selected.level}</span>
                   <div className="fl-muted">Dòng {selected.line.toLocaleString('vi-VN')} trong file · lô {selected.batch}{selected.appId ? ` · ${appLabel(names, selected.appId)}` : ''}{selected.build ? ` #${selected.build}` : ''}</div>
                 </div>
                 <div className="fl-detail-actions">
@@ -145,6 +158,7 @@ function Viewer({ log }: { log: LoadedLog }) {
                   <button type="button" className="btn btn-outline btn-sm" onClick={async () => { await copyText(view === 'raw' ? selected.raw : JSON.stringify(fields, null, 2)); setCopied(true); window.setTimeout(() => setCopied(false), 1500) }}>{copied ? 'Đã copy' : 'Copy'}</button>
                 </div>
               </div>
+              <PairLink log={log} index={selected.index} onGo={i => select(entries[i])} />
               {view === 'fields' ? <JsonTree key={selected.index} value={fields} /> : <pre className="fl-raw"><MaskedText text={selected.raw} /></pre>}
             </>
           ) : (
@@ -153,5 +167,20 @@ function Viewer({ log }: { log: LoadedLog }) {
         </aside>
       </div>
     </div>
+  )
+}
+
+/** For a Cornerstone request line: jump to its response, and back. */
+function PairLink({ log, index, onGo }: { log: LoadedLog, index: number, onGo: (index: number) => void }) {
+  const asRequest = log.cns.calls.find(c => c.requestEntry === index)
+  const asResponse = log.cns.calls.find(c => c.responseEntry === index)
+  const target = asRequest?.responseEntry ?? asResponse?.requestEntry
+  if (target === undefined) return asRequest ? <p className="fl-muted fl-pair">Không có response (cornerstone::parsedData) cho request này trong log.</p> : null
+  const e = log.parsed.entries[target]
+  return (
+    <p className="fl-pair">
+      <span className={`tag ${asRequest ? 'cns-res' : 'cns-req'}`}>{asRequest ? 'Response' : 'Request'}</span>{' '}
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => onGo(target)}>Tới dòng {e.line.toLocaleString('vi-VN')} ({e.clock}, {asRequest ? '+' : '−'}{Math.abs(e.time - log.parsed.entries[index].time)} ms)</button>
+    </p>
   )
 }
