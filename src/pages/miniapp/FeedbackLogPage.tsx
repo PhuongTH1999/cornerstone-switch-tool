@@ -21,10 +21,13 @@ export default function FeedbackLogPage() {
   const { log } = useFeedbackLog()
   return (
     <main className="page fl-page">
-      <header className="page-header">
-        <h1 className="page-title">Log feedback</h1>
-        <p className="page-lead">Nhập file log người dùng gửi kèm góp ý để xem họ viết gì, đã đi qua những màn hình nào, lỗi gì xảy ra và mini app nào liên quan.</p>
-      </header>
+      {!log && (
+        <header className="page-header">
+          <h1 className="page-title">Log feedback</h1>
+          <p className="page-lead">Nhập file log người dùng gửi kèm góp ý để xem họ viết gì, đã đi qua những màn hình nào, lỗi gì xảy ra và mini app nào liên quan.</p>
+        </header>
+      )}
+      {log && <h1 className="sr-only">Log feedback</h1>}
       {log ? <><LogFileBar /><Overview log={log} /></> : <LogDropzone />}
     </main>
   )

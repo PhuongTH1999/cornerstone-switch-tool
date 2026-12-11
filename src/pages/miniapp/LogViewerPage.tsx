@@ -21,6 +21,7 @@ export default function LogViewerPage() {
   const { log } = useFeedbackLog()
   return (
     <main className="page fl-page fl-viewer-page">
+      {log && <h1 className="sr-only">Xem log feedback</h1>}
       {log ? <><LogFileBar /><Viewer log={log} /></> : <LogDropzone />}
     </main>
   )

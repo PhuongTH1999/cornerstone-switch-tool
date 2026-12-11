@@ -19,10 +19,13 @@ export default function CnsLogPage() {
   const { log } = useFeedbackLog()
   return (
     <main className="page fl-page">
-      <header className="page-header">
-        <h1 className="page-title">Cornerstone trong log feedback</h1>
-        <p className="page-lead">Service nào gắn Cornerstone, bao nhiêu refID và blockID, block tải mất bao lâu, lỗi ở đâu. Đọc từ file log người dùng gửi kèm góp ý.</p>
-      </header>
+      {!log && (
+        <header className="page-header">
+          <h1 className="page-title">Cornerstone trong log feedback</h1>
+          <p className="page-lead">Service nào gắn Cornerstone, bao nhiêu refID và blockID, block tải mất bao lâu, lỗi ở đâu. Đọc từ file log người dùng gửi kèm góp ý.</p>
+        </header>
+      )}
+      {log && <h1 className="sr-only">Cornerstone trong log feedback</h1>}
       {log ? <><LogFileBar /><CnsReportView log={log} /></> : <LogDropzone />}
     </main>
   )
