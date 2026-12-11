@@ -125,7 +125,7 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
   const scopeTabs = session && lead && (
     <div className="mf-scope" role="tablist" aria-label="Phạm vi luồng">
       <button type="button" role="tab" aria-selected={scope === 'feedback'} className={`mf-scope-tab${scope === 'feedback' ? ' active' : ''}`} onClick={() => setScope('feedback')}>
-        <strong>Trước khi góp ý</strong>
+        <strong>Người dùng feedback</strong>
         <span>{lead.screens.length} màn hình dẫn tới góp ý</span>
       </button>
       <button type="button" role="tab" aria-selected={scope === 'all'} className={`mf-scope-tab${scope === 'all' ? ' active' : ''}`} onClick={() => setScope('all')}>
