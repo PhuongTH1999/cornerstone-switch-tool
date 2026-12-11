@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import JsonTree from '../../components/miniapp/JsonTree'
 import { MaskedText } from '../../components/miniapp/LogImport'
 import { copyText } from '../../lib/clipboard'
@@ -12,6 +12,8 @@ import '../../styles/miniapp.scss'
 type Mode = 'none' | 'live' | 'sample' | 'file'
 
 const SESSION_KEY = 'miniapp_debug_session'
+/** How long a row that just arrived keeps its slide-in look. */
+const FRESH_MS = 1500
 const clock = (iso: string) => {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '' : `${d.toLocaleTimeString('vi-VN', { hour12: false })}.${String(d.getMilliseconds()).padStart(3, '0')}`
@@ -28,10 +30,17 @@ export default function DebugPage() {
   const [serverNote, setServerNote] = useState('')
   const [lastPoll, setLastPoll] = useState<number>(0)
   const lastId = useRef(0)
+  /** id → when it arrived, for events that came in while the page was open (not the backlog of the first load) */
+  const arrived = useRef(new Map<number, number>())
+  const loadedOnce = useRef(false)
+  const [cleared, setCleared] = useState<{ count: number, at: number } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const showLive = useCallback((next: DebugSession) => {
     lastId.current = 0
+    loadedOnce.current = false
+    arrived.current.clear()
+    setCleared(null)
     setEvents([]); setSession(next); setMode('live'); setEnded(false); setPaused(false); setError('')
     try { sessionStorage.setItem(SESSION_KEY, next.code) } catch { /* private mode */ }
   }, [])
@@ -68,9 +77,11 @@ export default function DebugPage() {
         setError('')
         if (res.events.length) {
           lastId.current = res.events[res.events.length - 1].id
+          if (loadedOnce.current) { const now = Date.now(); for (const e of res.events) arrived.current.set(e.id, now) }
           setEvents(prev => [...prev, ...res.events])
           quietSince = Date.now()
         }
+        if (!res.more) loadedOnce.current = true
         timer = window.setTimeout(tick, res.more ? 300 : Date.now() - quietSince > 60_000 ? 10_000 : 3000)
       } catch (e) {
         if (cancelled) return
@@ -106,6 +117,13 @@ export default function DebugPage() {
       setSession(s); setEvents(list); setMode('file'); setEnded(false); setError('')
     } catch (e) { setError((e as Error).message) }
   }
+  // Clears the screen only: the device keeps sending and new events show up as usual
+  const clearLog = () => {
+    setCleared({ count: events.length, at: Date.now() })
+    setEvents([])
+    arrived.current.clear()
+  }
+  const isFresh = useCallback((id: number) => Date.now() - (arrived.current.get(id) ?? 0) < FRESH_MS, [])
   const exportSession = () => {
     if (!session) return
     const blob = new Blob([JSON.stringify({ session, events }, null, 2)], { type: 'application/json' })
@@ -127,7 +145,6 @@ export default function DebugPage() {
           <div className="dbg-actions">
             <LiveBadge mode={mode} paused={paused} ended={ended} lastPoll={lastPoll} />
             {mode === 'live' && !ended && <button type="button" className="btn btn-outline btn-sm" onClick={() => setPaused(!paused)}>{paused ? 'Tiếp tục' : 'Tạm dừng'}</button>}
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => setEvents([])} disabled={!events.length}>Xóa log</button>
             <button type="button" className="btn btn-outline btn-sm" onClick={exportSession} disabled={!events.length}>Xuất phiên (.json)</button>
             {mode === 'live' && !ended && <button type="button" className="btn btn-ghost btn-sm" onClick={endSession}>Kết thúc phiên</button>}
             {(mode !== 'live' || ended) && <button type="button" className="btn btn-ghost btn-sm" onClick={close}>Đóng</button>}
@@ -148,7 +165,7 @@ export default function DebugPage() {
           {mode === 'sample' && <p className="notice dbg-error">Dữ liệu mẫu để xem giao diện, không phải từ thiết bị thật.</p>}
           <SessionStrip session={session} mode={mode} />
           {mode === 'live' && !ended && <ConnectGuide code={session.code} defaultOpen={events.length === 0} />}
-          <EventsView events={events} waiting={mode === 'live' && !ended} />
+          <EventsView events={events} waiting={mode === 'live' && !ended} cleared={cleared} onClear={clearLog} isFresh={isFresh} />
         </>
       )}
     </main>
@@ -237,7 +254,9 @@ function ConnectGuide({ code, defaultOpen }: { code: string, defaultOpen: boolea
   )
 }
 
-function EventsView({ events, waiting }: { events: DebugEvent[], waiting: boolean }) {
+function EventsView({ events, waiting, cleared, onClear, isFresh }: {
+  events: DebugEvent[], waiting: boolean, cleared: { count: number, at: number } | null, onClear: () => void, isFresh: (id: number) => boolean
+}) {
   const [query, setQuery] = useState('')
   const [type, setType] = useState<DebugEventType | 'all' | 'fail'>('all')
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -263,12 +282,31 @@ function EventsView({ events, waiting }: { events: DebugEvent[], waiting: boolea
   const tEnd = events.reduce((max, e) => Math.max(max, Date.parse(e.at) + (e.duration_ms ?? 0)), t0 + 1)
   const span = Math.max(1, tEnd - t0)
 
-  const selected = filtered.find(e => e.id === selectedId) ?? filtered[filtered.length - 1]
+  // Newest first
+  const rows = useMemo(() => [...filtered].reverse(), [filtered])
+  const selected = filtered.find(e => e.id === selectedId) ?? rows[0]
+
+  // New rows go on top: if the reader has scrolled down, keep what they are reading where it is
+  const rowsRef = useRef<HTMLDivElement>(null)
+  const lastHeight = useRef(0)
+  useLayoutEffect(() => {
+    const el = rowsRef.current
+    if (!el) return
+    const grew = el.scrollHeight - lastHeight.current
+    if (lastHeight.current && grew > 0 && el.scrollTop > 8) el.scrollTop += grew
+    lastHeight.current = el.scrollHeight
+  }, [rows])
   const masked = useMemo(() => (selected ? maskDeep(selected.data) : null), [selected])
   const text = useMemo(() => JSON.stringify(masked, null, 2) ?? '', [masked])
 
   if (!events.length) {
-    return <p className="panel fl-empty">{waiting ? 'Đang chờ sự kiện đầu tiên từ mini app…' : 'Chưa có sự kiện nào.'}</p>
+    const at = cleared ? new Date(cleared.at).toLocaleTimeString('vi-VN', { hour12: false }) : ''
+    return (
+      <p className="panel fl-empty dbg-waiting">
+        {cleared ? `Đã xóa ${cleared.count.toLocaleString('vi-VN')} log lúc ${at}. ` : ''}
+        {waiting ? (cleared ? 'Log mới sẽ hiện ở đây.' : 'Đang chờ sự kiện đầu tiên từ mini app…') : 'Chưa có sự kiện nào.'}
+      </p>
+    )
   }
 
   const chips: Array<{ id: DebugEventType | 'all' | 'fail', label: string }> = [
@@ -280,7 +318,10 @@ function EventsView({ events, waiting }: { events: DebugEvent[], waiting: boolea
     <div className="dbg-body">
       <section className="dbg-list" aria-label="Danh sách sự kiện">
         <div className="dbg-list-head">
-          <input type="search" className="fl-search" placeholder="Lọc theo tên, URL, mã lỗi" value={query} onChange={e => setQuery(e.target.value)} aria-label="Lọc sự kiện" />
+          <div className="dbg-toolbar">
+            <input type="search" className="fl-search" placeholder="Lọc theo tên, URL, mã lỗi" value={query} onChange={e => setQuery(e.target.value)} aria-label="Lọc sự kiện" />
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { setSelectedId(null); onClear() }} title="Chỉ xóa trên màn hình này. Mini app vẫn gửi, log mới hiện ngay ở trên cùng.">Xóa log hiện tại ({events.length.toLocaleString('vi-VN')})</button>
+          </div>
           <div className="dbg-chips" role="tablist" aria-label="Loại sự kiện">
             {chips.map(c => (
               <button key={c.id} type="button" role="tab" aria-selected={type === c.id} className={`dbg-chip${type === c.id ? ' is-on' : ''}`} onClick={() => setType(c.id)}>
@@ -289,13 +330,13 @@ function EventsView({ events, waiting }: { events: DebugEvent[], waiting: boolea
             ))}
           </div>
         </div>
-        <div className="dbg-rows" role="listbox" aria-label="Sự kiện">
-          {filtered.map(e => {
+        <div className="dbg-rows" role="listbox" aria-label="Sự kiện, mới nhất ở trên" ref={rowsRef}>
+          {rows.map(e => {
             const start = (Date.parse(e.at) - t0) / span
             const width = (e.duration_ms ?? 0) / span
             const fail = isFailure(e)
             return (
-              <button key={e.id} type="button" role="option" aria-selected={e.id === selected?.id} className={`dbg-row${fail ? ' is-fail' : ''}`} onClick={() => setSelectedId(e.id)}>
+              <button key={e.id} type="button" role="option" aria-selected={e.id === selected?.id} className={`dbg-row${fail ? ' is-fail' : ''}${isFresh(e.id) ? ' is-new' : ''}`} onClick={() => setSelectedId(e.id)}>
                 <span className="fl-line-time">{clock(e.at)}</span>
                 <span className={`dbg-type t-${e.type}`}>{TYPE_LABEL[e.type]}</span>
                 <span className="dbg-row-main">
