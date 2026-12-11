@@ -21,10 +21,6 @@ export default function LogViewerPage() {
   const { log } = useFeedbackLog()
   return (
     <main className="page fl-page fl-viewer-page">
-      <header className="page-header">
-        <h1 className="page-title">Xem log đầy đủ</h1>
-        <p className="page-lead">Lọc theo mức độ, mini app hoặc từ khóa. Bấm một dòng để xem các trường đã tách dưới dạng cây JSON.</p>
-      </header>
       {log ? <><LogFileBar /><Viewer log={log} /></> : <LogDropzone />}
     </main>
   )
@@ -97,11 +93,25 @@ function Viewer({ log }: { log: LoadedLog }) {
   // Make sure the selected line is rendered, then bring it into view
   const selectedPos = selected ? filtered.findIndex(e => e.index === selected.index) : -1
   useEffect(() => { if (selectedPos >= limit) setLimit(Math.ceil((selectedPos + 1) / PAGE) * PAGE) }, [selectedPos, limit])
+  /** Set by "dòng log →" in the flow: the next selection is brought to the top, not just into view */
+  const jumpRef = useRef(false)
+  const filtersRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!selected) return
-    listRef.current?.querySelector(`[data-index="${selected.index}"]`)?.scrollIntoView({ block: 'nearest' })
+    const list = listRef.current
+    const line = list?.querySelector<HTMLElement>(`[data-index="${selected.index}"]`)
+    if (!list || !line) return
+    if (jumpRef.current) {
+      jumpRef.current = false
+      filtersRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      list.scrollTop += line.getBoundingClientRect().top - list.getBoundingClientRect().top
+      list.focus({ preventScroll: true })
+    } else {
+      line.scrollIntoView({ block: 'nearest' })
+    }
   }, [selected?.index, limit])
 
+  const jumpTo = (index: number) => { jumpRef.current = true; select(entries[index]) }
   const select = (e: LogEntry) => { const next = new URLSearchParams(params); next.set('line', String(e.index)); setParams(next, { replace: true }) }
   const shown = filtered.slice(0, limit)
   // A Cornerstone request and its response sit side by side as two tabs of the same panel
@@ -121,7 +131,18 @@ function Viewer({ log }: { log: LoadedLog }) {
 
   return (
     <div className="fl-viewer">
-      <div className="fl-filters" role="search" aria-label="Bộ lọc">
+      <div className="fl-appbar">
+        <label htmlFor="fl-app" className="fl-appbar-label">Mini app</label>
+        <select id="fl-app" className="fl-app-select" value={app} onChange={e => { setApp(e.target.value); setAppAt(undefined) }}>
+          <option value="">Mọi mini app (cả phiên)</option>
+          {apps.map(([a, n]) => <option key={a} value={a}>{appLabel(names, a)} ({shortAppId(a)}) · {n.toLocaleString('vi-VN')} dòng</option>)}
+        </select>
+        <span className="fl-muted">Chọn một mini app để xem luồng và log của riêng app đó.</span>
+      </div>
+
+      <FlowPanel log={log} appId={app} at={appAt} range={range} onRange={setRange} onLine={jumpTo} onApp={(a, t) => { setApp(a); setAppAt(t) }} />
+
+      <div ref={filtersRef} className="fl-filters" role="search" aria-label="Bộ lọc">
         <input type="search" className="fl-search" placeholder="Tìm trong log: URL, mã lỗi, appId…" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE) }} aria-label="Tìm trong log" />
         <label className="fl-check"><input type="checkbox" checked={onlyImportant} onChange={e => setOnlyImportant(e.target.checked)} /> Chỉ dòng quan trọng ({counts.important.toLocaleString('vi-VN')})</label>
         <label className="fl-check"><input type="checkbox" checked={hideNoise} onChange={e => setHideNoise(e.target.checked)} /> Ẩn log nền ({counts.noise.toLocaleString('vi-VN')})</label>
@@ -129,15 +150,9 @@ function Viewer({ log }: { log: LoadedLog }) {
           <option value="">Mọi mức</option>
           {levels.map(l => <option key={l} value={l}>{l} ({entries.filter(e => e.level === l).length})</option>)}
         </select>
-        <select value={app} onChange={e => { setApp(e.target.value); setAppAt(undefined) }} aria-label="Mini app">
-          <option value="">Mọi mini app</option>
-          {apps.map(([a, n]) => <option key={a} value={a}>{appLabel(names, a)} ({shortAppId(a)}) · {n.toLocaleString('vi-VN')} dòng</option>)}
-        </select>
         {range && <button type="button" className="fl-range-chip" onClick={() => setRange(null)} aria-label={`Bỏ lọc theo màn hình ${range.label}`}>Màn hình {range.label} ×</button>}
         <span className="fl-muted fl-count" aria-live="polite">{filtered.length.toLocaleString('vi-VN')} / {entries.length.toLocaleString('vi-VN')} dòng</span>
       </div>
-
-      <FlowPanel log={log} appId={app} at={appAt} range={range} onRange={setRange} onLine={i => select(entries[i])} onApp={(a, t) => { setApp(a); setAppAt(t) }} />
 
       <div className="fl-viewer-body">
         <div ref={listRef} className="fl-lines" role="listbox" aria-label="Các dòng log" tabIndex={0} onKeyDown={onKeyDown} aria-activedescendant={selected ? `line-${selected.index}` : undefined}>

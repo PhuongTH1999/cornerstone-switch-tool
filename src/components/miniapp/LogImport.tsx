@@ -82,18 +82,27 @@ export function LogFileBar() {
 }
 
 const FEEDBACK_TABS = [
-  { to: '/miniapp/feedback', label: 'Tổng quan', icon: 'docs', end: true },
-  { to: '/miniapp/feedback/log', label: 'Xem log', icon: 'json', end: false },
-  { to: '/miniapp/feedback/cornerstone', label: 'Cornerstone', icon: 'layers', end: false },
+  { to: '/miniapp/feedback', label: 'Tổng quan', hint: 'Góp ý, hành trình, vấn đề', icon: 'docs', end: true },
+  { to: '/miniapp/feedback/log', label: 'Xem log', hint: 'Luồng theo mini app, từng dòng log', icon: 'json', end: false },
+  { to: '/miniapp/feedback/cornerstone', label: 'Cornerstone', hint: 'Request, refID, block', icon: 'layers', end: false },
 ] as const
 
-/** The three ways to read the open file. Shown only once a file is open. */
+/** The three ways to read the open file, as big tabs with what each holds. Shown only once a file is open. */
 function FeedbackTabs() {
+  const { log } = useFeedbackLog()
+  const count = (to: string) => !log ? ''
+    : to === '/miniapp/feedback' ? `${log.overview.issues.length} vấn đề`
+    : to === '/miniapp/feedback/log' ? `${log.parsed.entries.length.toLocaleString('vi-VN')} dòng`
+    : `${log.cns.requestCount} request`
   return (
     <nav className="fl-subtabs" aria-label="Xem file log theo">
       {FEEDBACK_TABS.map(t => (
         <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => `fl-subtab${isActive ? ' active' : ''}`}>
-          <Icon name={t.icon} size={16} />{t.label}
+          <Icon name={t.icon} size={18} />
+          <span className="fl-subtab-text">
+            <span className="fl-subtab-label">{t.label}<span className="fl-subtab-count">{count(t.to)}</span></span>
+            <span className="fl-subtab-hint">{t.hint}</span>
+          </span>
         </NavLink>
       ))}
     </nav>
