@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { MASK, maskSecrets } from '../src/lib/feedbackLog/mask'
 import { TRUNCATED_KEY, appsOf, miniAppOf, entryFields, tryJson, extractPayload, parseKvMap, parseLog, tryTruncatedJson } from '../src/lib/feedbackLog/parse'
 import { analyzeLog } from '../src/lib/feedbackLog/analyze'
+import { buildFlows } from '../src/lib/feedbackLog/flow'
 import { SAME_SCREEN_MS, analyzeCornerstone, cnsLineRole, mixedRefIds, segmentsOf, type CnsCall } from '../src/lib/feedbackLog/cornerstone'
 
 // Synthetic log: same shapes as a real feedback log, no real user data.
@@ -235,4 +236,34 @@ test('Cornerstone: one tap that mounts blocks of two refIDs is one mount group, 
   assert.ok(r.insights.some(i => i.title.includes('1 lần bấm gắn block thuộc 2 refID')))
   // the tap also starts a new load, so the tab change is not "one screen, two ref_ids"
   assert.ok(!r.insights.some(i => i.title.includes('ref_id khác nhau')))
+})
+
+test('Flow: screens of one mini app in order, the tap that led to each, and where the user went next', () => {
+  const L = (t: string, rest: string) => `2026-12-11 14:40:${t} GMT+07:00 INFO ${rest}`
+  const T = (t: string, ev: string, params: string) => L(t, `[Module: MoMoTracker] event: ${ev} | params: {${params}}`)
+  const text = [
+    T('50:000', 'auto_screen_navigated', 'app_id=vn.momo.platform, screen_name=Home, pre_screen_name=null'),
+    T('51:000', 'roothome_component_clicked', 'app_id=vn.momo.platform, service=landing_page_ota'),
+    T('51:400', 'trail_start', 'app_id=vn.momo.travel, entry_point_app_id_trigger=vn.momo.platform'),
+    T('52:000', 'auto_screen_navigated', 'app_id=vn.momo.travel, screen_name=HomeScreen, pre_screen_name=null'),
+    T('53:000', 'auto_screen_displayed', 'app_id=vn.momo.travel, screen_name=HomeScreen, duration=1000'),
+    T('55:000', 'service_button_clicked', 'app_id=vn.momo.travel, screen_name=HomeScreen, button_name=promotion'),
+    T('55:050', 'auto_component_clicked', 'app_id=vn.momo.travel, screen_name=HomeScreen, component_name=TouchableOpacity'),
+    T('55:600', 'auto_screen_navigated', 'app_id=vn.momo.travel, screen_name=Wrapper, pre_screen_name=HomeScreen'),
+    T('57:000', 'service_button_clicked', 'app_id=vn.momo.travel, screen_name=promotion, button_name=filter_airline'),
+    T('59:000', 'auto_screen_navigated', 'app_id=vn.momo.helpcenter, screen_name=Feedback, pre_screen_name=Wrapper'),
+  ].join('\n')
+  const parsed = parseLog(text)
+  const visits = buildFlows(parsed, analyzeCornerstone(parsed, {}), {}, 'vn.momo.travel')
+  assert.equal(visits.length, 1)
+  const v = visits[0]
+  assert.deepEqual(v.screens.map(s => s.name), ['HomeScreen', 'Wrapper'])
+  assert.equal(v.from?.appId, 'vn.momo.platform')
+  assert.equal(v.from?.tap, 'landing_page_ota')
+  assert.equal(v.to?.appId, 'vn.momo.helpcenter')
+  assert.equal(v.edges[1].via, 'bấm promotion')
+  // the two events of one tap count once, with the telling label
+  assert.equal(v.screens[0].clickCount, 1)
+  assert.equal(v.screens[0].shownMs, 1000)
+  assert.deepEqual(v.screens[1].steps.map(s => s.kind), ['enter', 'click', 'leave'])
 })

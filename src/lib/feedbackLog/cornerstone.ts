@@ -501,7 +501,7 @@ export function isClick(e: LogEntry): boolean {
 
 const GENERIC = /^(TouchableOpacity|Touchable\w*|Pressable|Button|View|Screen|null|undefined)?$/
 /** button_name, then icon_name, the home service, component_name: the first one that says something. */
-function clickLabel(e: LogEntry): string {
+export function clickLabel(e: LogEntry): string {
   const p = parseKvMap(e.message.slice(e.message.indexOf('{')))
   if (!p) return ''
   for (const k of ['button_name', 'icon_name', 'service', 'component_name']) {

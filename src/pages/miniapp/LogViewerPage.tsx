@@ -7,6 +7,7 @@ import { entryFields, type LogEntry } from '../../lib/feedbackLog/parse'
 import { appLabel, shortAppId } from '../../lib/feedbackLog/analyze'
 import { copyText } from '../../lib/clipboard'
 import { cnsLineRole } from '../../lib/feedbackLog/cornerstone'
+import FlowPanel from '../../components/miniapp/FlowPanel'
 import '../../styles/miniapp.scss'
 
 const PAGE = 400
@@ -57,6 +58,9 @@ function Viewer({ log }: { log: LoadedLog }) {
   const [hideNoise, setHideNoise] = useState(true)
   const [level, setLevel] = useState('')
   const [app, setApp] = useState('')
+  /** Set from the flow panel: only lines of one screen's time span */
+  const [range, setRange] = useState<{ start: number, end: number, label: string } | null>(null)
+  useEffect(() => setRange(null), [app])
   const [limit, setLimit] = useState(PAGE)
   const [view, setView] = useState<'fields' | 'raw'>('fields')
   const [copied, setCopied] = useState(false)
@@ -83,9 +87,10 @@ function Viewer({ log }: { log: LoadedLog }) {
       (!onlyImportant || e.important)
       && (!hideNoise || !e.noise || e.index === selectedIndex)
       && (!level || e.level === level)
-      && (!app || e.apps.includes(app))
+      && (!app || e.apps.includes(app) || e.index === selectedIndex)
+      && (!range || (e.time >= range.start && e.time < range.end))
       && (!q || e.raw.toLowerCase().includes(q) || kindOf(e).label.toLowerCase().includes(q)))
-  }, [entries, query, onlyImportant, hideNoise, level, app, selectedIndex])
+  }, [entries, query, onlyImportant, hideNoise, level, app, range, selectedIndex])
 
   // Make sure the selected line is rendered, then bring it into view
   const selectedPos = selected ? filtered.findIndex(e => e.index === selected.index) : -1
@@ -126,8 +131,11 @@ function Viewer({ log }: { log: LoadedLog }) {
           <option value="">Mọi mini app</option>
           {apps.map(([a, n]) => <option key={a} value={a}>{appLabel(names, a)} ({shortAppId(a)}) · {n.toLocaleString('vi-VN')} dòng</option>)}
         </select>
+        {range && <button type="button" className="fl-range-chip" onClick={() => setRange(null)} aria-label={`Bỏ lọc theo màn hình ${range.label}`}>Màn hình {range.label} ×</button>}
         <span className="fl-muted fl-count" aria-live="polite">{filtered.length.toLocaleString('vi-VN')} / {entries.length.toLocaleString('vi-VN')} dòng</span>
       </div>
+
+      {app && <FlowPanel log={log} appId={app} range={range} onRange={setRange} onLine={i => select(entries[i])} />}
 
       <div className="fl-viewer-body">
         <div ref={listRef} className="fl-lines" role="listbox" aria-label="Các dòng log" tabIndex={0} onKeyDown={onKeyDown} aria-activedescendant={selected ? `line-${selected.index}` : undefined}>
