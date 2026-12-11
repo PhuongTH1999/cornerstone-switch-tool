@@ -42,6 +42,8 @@ export interface LogEntry {
   flow?: string
   appId?: string
   build?: string
+  /** Every mini app the line is about: its own [AppID: x], or [x], appId=x, app_id=x, map_appId in a header, x[…], trackingParams = x. */
+  apps: string[]
   /** A service that writes its own lines as [Method: NAME] without a URL, e.g. CORNERSTONE. */
   service?: string
   /** Text after the [Key: value] prefix, masked. */
@@ -340,6 +342,22 @@ function classify(e: Omit<LogEntry, 'kind' | 'important' | 'noise'>): { kind: Lo
 
 const pad = (n: string, len: number) => n.padStart(len, '0')
 
+const APP_ID = 'vn\\.momo\\.[\\w-]+(?:\\.[\\w-]+)*'
+const APP_REFS = [
+  new RegExp(`\\[(${APP_ID})\\]`, 'g'),
+  new RegExp(`(?<![\\w.])(?:appId|app_id|map_appId)=(${APP_ID})`, 'g'),
+  new RegExp(`"(?:appId|app_id|map_appId)"\\s*:\\s*"(${APP_ID})"`, 'g'),
+  new RegExp(`(?:^|\\s)(${APP_ID})\\[`, 'g'),
+  new RegExp(`trackingParams = (${APP_ID})`, 'g'),
+]
+
+/** Mini apps a line is about. sourceAppIdFromForTracking (the app that opened it) does not count. */
+export function appsOf(text: string, own?: string): string[] {
+  const out = new Set<string>(own ? [own] : [])
+  for (const re of APP_REFS) for (const m of text.matchAll(re)) if (!m[1].startsWith('vn.momo.core.')) out.add(m[1])
+  return [...out]
+}
+
 export function parseLog(text: string): ParsedLog {
   const lines = text.split(/\r?\n/)
   const entries: LogEntry[] = []
@@ -383,6 +401,7 @@ export function parseLog(text: string): ParsedLog {
       appId: prefix.appId,
       build: prefix.build,
       service: prefix.method && !prefix.url ? prefix.method : undefined,
+      apps: appsOf(masked.text, prefix.appId),
       message: maskedMessage.text,
       raw: masked.text,
       batch,

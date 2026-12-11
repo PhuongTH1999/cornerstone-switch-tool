@@ -66,7 +66,12 @@ function Viewer({ log }: { log: LoadedLog }) {
   const selected = Number.isInteger(selectedIndex) ? entries[selectedIndex] : undefined
 
   const levels = useMemo(() => [...new Set(entries.map(e => e.level))], [entries])
-  const apps = useMemo(() => [...new Set(entries.map(e => e.appId).filter(Boolean) as string[])], [entries])
+  // Every mini app the log talks about, most lines first
+  const apps = useMemo(() => {
+    const n = new Map<string, number>()
+    for (const e of entries) for (const a of e.apps) n.set(a, (n.get(a) ?? 0) + 1)
+    return [...n.entries()].sort((a, b) => b[1] - a[1])
+  }, [entries])
   const counts = useMemo(() => ({
     important: entries.filter(e => e.important).length,
     noise: entries.filter(e => e.noise).length,
@@ -78,7 +83,7 @@ function Viewer({ log }: { log: LoadedLog }) {
       (!onlyImportant || e.important)
       && (!hideNoise || !e.noise || e.index === selectedIndex)
       && (!level || e.level === level)
-      && (!app || e.appId === app)
+      && (!app || e.apps.includes(app))
       && (!q || e.raw.toLowerCase().includes(q) || kindOf(e).label.toLowerCase().includes(q)))
   }, [entries, query, onlyImportant, hideNoise, level, app, selectedIndex])
 
@@ -114,7 +119,7 @@ function Viewer({ log }: { log: LoadedLog }) {
         </select>
         <select value={app} onChange={e => setApp(e.target.value)} aria-label="Mini app">
           <option value="">Mọi mini app</option>
-          {apps.map(a => <option key={a} value={a}>{appLabel(names, a)} ({shortAppId(a)})</option>)}
+          {apps.map(([a, n]) => <option key={a} value={a}>{appLabel(names, a)} ({shortAppId(a)}) · {n.toLocaleString('vi-VN')} dòng</option>)}
         </select>
         <span className="fl-muted fl-count" aria-live="polite">{filtered.length.toLocaleString('vi-VN')} / {entries.length.toLocaleString('vi-VN')} dòng</span>
       </div>

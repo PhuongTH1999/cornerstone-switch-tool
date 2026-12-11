@@ -367,7 +367,7 @@
 
 .fl-line {
   display: grid;
-  grid-template-columns: 92px 56px 84px 160px minmax(0, 1fr);
+  grid-template-columns: 92px 70px 84px 160px minmax(0, 1fr);
   gap: var(--space-2);
   align-items: baseline;
   padding: 5px var(--space-3);
@@ -384,7 +384,7 @@
 }
 
 .fl-line-time { color: var(--text-muted); font-family: var(--font-code); }
-.fl-line-gap { color: var(--text-dim); font-family: var(--font-code); text-align: right; &.is-long { color: var(--warning); font-weight: 600; } }
+.fl-line-gap { color: var(--text-dim); font-family: var(--font-code); text-align: right; white-space: nowrap; &.is-long { color: var(--warning); font-weight: 600; } }
 .fl-line-kind { font-weight: 600; white-space: nowrap; }
 .fl-line-src { overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .fl-line-msg { overflow: hidden; font-family: var(--font-code); text-overflow: ellipsis; white-space: nowrap; }

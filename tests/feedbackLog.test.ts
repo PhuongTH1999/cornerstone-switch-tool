@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { MASK, maskSecrets } from '../src/lib/feedbackLog/mask'
-import { TRUNCATED_KEY, entryFields, tryJson, extractPayload, parseKvMap, parseLog, tryTruncatedJson } from '../src/lib/feedbackLog/parse'
+import { TRUNCATED_KEY, appsOf, entryFields, tryJson, extractPayload, parseKvMap, parseLog, tryTruncatedJson } from '../src/lib/feedbackLog/parse'
 import { analyzeLog } from '../src/lib/feedbackLog/analyze'
 import { analyzeCornerstone, cnsLineRole, segmentsOf } from '../src/lib/feedbackLog/cornerstone'
 
@@ -172,4 +172,16 @@ test('segments: only known moments are used', () => {
   assert.deepEqual(segmentsOf({ received: 10 }).segments, [])
   assert.equal(segmentsOf({ received: 10 }).totalMs, undefined)
   assert.deepEqual(segmentsOf({ init: 0, sign: 5, received: 20 }).segments.map(g => g.kind), ['prep', 'network'])
+})
+
+test('mini app filter: a line belongs to every app it is about, not only its [AppID]', () => {
+  assert.deepEqual(appsOf('[Module: TimeoutWaiting] vn.momo.promotionhub[e@1] onStop'), ['vn.momo.promotionhub'])
+  assert.deepEqual(appsOf('[Module: RNAppContainerView] [vn.momo.promotionhub][tabbar_promotion][] load'), ['vn.momo.promotionhub'])
+  assert.deepEqual(appsOf('start miniapp with props: {code=x, appId=vn.momo.appx, sourceAppIdFromForTracking=vn.momo.promotionhub}'), ['vn.momo.appx'])
+  assert.deepEqual(appsOf('--header: {"map_appId":"vn.momo.promotionhub"}', 'vn.momo.own'), ['vn.momo.own', 'vn.momo.promotionhub'])
+  assert.deepEqual(appsOf('[vn.momo.core.engine.miniapp.Context] x'), [])
+  const own = parsed.entries.filter(e => e.appId === 'vn.momo.paylaterverse').length
+  const related = parsed.entries.filter(e => e.apps.includes('vn.momo.paylaterverse'))
+  assert.ok(related.length > own)
+  assert.ok(related.some(e => e.kind === 'open') && related.some(e => e.kind === 'load'))
 })
