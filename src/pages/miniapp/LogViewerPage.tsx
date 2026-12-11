@@ -58,6 +58,8 @@ function Viewer({ log }: { log: LoadedLog }) {
   const [hideNoise, setHideNoise] = useState(true)
   const [level, setLevel] = useState('')
   const [app, setApp] = useState(() => params.get('app') ?? '')
+  /** Which visit of `app` the flow opens on (the moment clicked in the session flow) */
+  const [appAt, setAppAt] = useState<number | undefined>(() => (params.get('at') ? Number(params.get('at')) : undefined))
   /** Set from the flow panel: only lines of one screen's time span */
   const [range, setRange] = useState<{ start: number, end: number, label: string } | null>(null)
   useEffect(() => setRange(null), [app])
@@ -127,7 +129,7 @@ function Viewer({ log }: { log: LoadedLog }) {
           <option value="">Mọi mức</option>
           {levels.map(l => <option key={l} value={l}>{l} ({entries.filter(e => e.level === l).length})</option>)}
         </select>
-        <select value={app} onChange={e => setApp(e.target.value)} aria-label="Mini app">
+        <select value={app} onChange={e => { setApp(e.target.value); setAppAt(undefined) }} aria-label="Mini app">
           <option value="">Mọi mini app</option>
           {apps.map(([a, n]) => <option key={a} value={a}>{appLabel(names, a)} ({shortAppId(a)}) · {n.toLocaleString('vi-VN')} dòng</option>)}
         </select>
@@ -135,7 +137,7 @@ function Viewer({ log }: { log: LoadedLog }) {
         <span className="fl-muted fl-count" aria-live="polite">{filtered.length.toLocaleString('vi-VN')} / {entries.length.toLocaleString('vi-VN')} dòng</span>
       </div>
 
-      <FlowPanel log={log} appId={app} range={range} onRange={setRange} onLine={i => select(entries[i])} onApp={setApp} />
+      <FlowPanel log={log} appId={app} at={appAt} range={range} onRange={setRange} onLine={i => select(entries[i])} onApp={(a, t) => { setApp(a); setAppAt(t) }} />
 
       <div className="fl-viewer-body">
         <div ref={listRef} className="fl-lines" role="listbox" aria-label="Các dòng log" tabIndex={0} onKeyDown={onKeyDown} aria-activedescendant={selected ? `line-${selected.index}` : undefined}>

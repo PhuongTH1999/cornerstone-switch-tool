@@ -290,3 +290,22 @@ test('Flow: the whole session lists every app\'s screens, and the overview journ
   assert.deepEqual(journey.filter(s => s.type === 'open').map(s => s.appId), ['vn.momo.travel'])
   assert.equal(journey.filter(s => s.type === 'screen').length, 4)
 })
+
+test('Flow: coming back to a mini app without a new open line is its own visit; the open line can come after the first screen', () => {
+  const T = (t: string, ev: string, params: string) => `2026-12-11 14:${t} GMT+07:00 INFO [Module: MoMoTracker] event: ${ev} | params: {${params}}`
+  const text = [
+    T('40:51:400', 'trail_start', 'app_id=vn.momo.travel'),
+    T('40:52:000', 'auto_screen_navigated', 'app_id=vn.momo.travel, screen_name=HomeScreen'),
+    T('41:10:000', 'auto_screen_navigated', 'app_id=vn.momo.helpcenter, screen_name=Feedback'),
+    T('43:34:000', 'auto_screen_navigated', 'app_id=vn.momo.travel, screen_name=Wrapper'),
+    T('44:00:000', 'auto_screen_navigated', 'app_id=vn.momo.platform, screen_name=Home'),
+    // the screen is logged before the open line
+    T('50:50:210', 'auto_screen_navigated', 'app_id=vn.momo.travel, screen_name=WrapperScreen'),
+    T('50:50:639', 'trail_start', 'app_id=vn.momo.travel'),
+    T('50:54:000', 'auto_screen_navigated', 'app_id=vn.momo.travel, screen_name=ServiceScreen'),
+  ].join('\n')
+  const parsed = parseLog(text)
+  const visits = buildFlows(parsed, analyzeCornerstone(parsed, {}), {}, 'vn.momo.travel')
+  assert.deepEqual(visits.map(v => v.screens.map(s => s.name)), [['HomeScreen'], ['Wrapper'], ['WrapperScreen', 'ServiceScreen']])
+  assert.equal(visits[1].from?.appId, 'vn.momo.helpcenter')
+})

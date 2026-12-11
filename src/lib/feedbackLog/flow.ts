@@ -148,10 +148,18 @@ export function buildFlows(log: ParsedLog, cns: CnsReport, appNames: Record<stri
   }
   if (!starts.length && own.length) starts.push(own[0].e)
   if (!starts.length) return []
+  // The first screen is often logged a few hundred ms before the open line: the visit starts there
+  starts.forEach((st, k) => {
+    const prevT = k ? starts[k - 1].time : -Infinity
+    const early = own.find(p => p.e.kind !== 'open' && p.e.time < st.time && st.time - p.e.time <= 2000 && p.e.time > prevT)
+    if (early) starts[k] = { ...st, time: early.e.time, clock: early.e.clock }
+  })
 
   const taps = tapsOf(E, appId)
   const visits: FlowVisit[] = []
-  starts.forEach((s, i) => {
+  // A for loop, not forEach: a visit can add the next one (the user came back without a new open)
+  for (let i = 0; i < starts.length; i++) {
+    const s = starts[i]
     const limit = starts[i + 1]?.time ?? Infinity
     const screensMarks = own.filter(p => p.e.time >= s.time - 50 && p.e.time < limit && p.e.kind !== 'open')
       .filter((p, k, list) => !(k > 0 && list[k - 1].name === p.name && p.e.time - list[k - 1].e.time < 300))
@@ -204,7 +212,12 @@ export function buildFlows(log: ParsedLog, cns: CnsReport, appNames: Record<stri
     const summary = parts.length ? `${screens.length} màn hình trong ${ms(end - s.time)}: ${parts.join(', ')}.` : `${screens.length} màn hình trong ${ms(end - s.time)}.`
 
     visits.push({ start: s.time, end, clock: s.clock, from, to, screens, edges, noScreens: marks.length === 0, summary })
-  })
+    // Back in the app later (Back from another app, no new open line): that is a visit too
+    if (exitMark) {
+      const back = own.find(p => p.e.kind !== 'open' && p.e.time > exitMark.e.time && p.e.time < limit)
+      if (back && !(starts[i + 1] && starts[i + 1].time - back.e.time <= 2000)) starts.splice(i + 1, 0, back.e)
+    }
+  }
   return visits
 }
 

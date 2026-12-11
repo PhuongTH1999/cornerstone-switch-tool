@@ -154,7 +154,7 @@ function Overview({ log }: { log: LoadedLog }) {
 /** Every screen of the session as a flow; a line or an app opens in Xem log. */
 function SessionFlow({ log }: { log: LoadedLog }) {
   const navigate = useNavigate()
-  return <FlowPanel log={log} appId="" onLine={i => navigate(logLink(i))} onApp={a => navigate(`/miniapp/feedback/log?app=${encodeURIComponent(a)}`)} />
+  return <FlowPanel log={log} appId="" onLine={i => navigate(logLink(i))} onApp={(a, at) => navigate(`/miniapp/feedback/log?app=${encodeURIComponent(a)}&at=${at}`)} />
 }
 
 /** Stops listed under the bar before "Xem tất cả" */

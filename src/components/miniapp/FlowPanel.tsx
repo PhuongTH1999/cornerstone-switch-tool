@@ -22,15 +22,17 @@ const sec = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace('.', ',
  * The path through the mini app picked in the filter: where the user came from, each screen with
  * animated arrows between them, and, for the screen picked, what the user did there.
  */
-export default function FlowPanel({ log, appId, onLine, onRange, range = null, onApp }: {
+export default function FlowPanel({ log, appId, at, onLine, onRange, range = null, onApp }: {
   log: LoadedLog
   /** '' = the whole session, every app */
   appId: string
   onLine: (index: number) => void
   onRange?: (range: { start: number, end: number, label: string } | null) => void
   range?: { start: number, end: number, label: string } | null
-  /** Open one app's flow (session mode) */
-  onApp?: (appId: string) => void
+  /** Open on the visit and screen at this moment (ms), e.g. the app frame clicked in the session flow */
+  at?: number
+  /** Open one app's flow at a moment (session mode) */
+  onApp?: (appId: string, at: number) => void
 }) {
   const names = log.overview.appNames
   const session = !appId
@@ -56,7 +58,11 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
     ro.observe(el)
     return () => ro.disconnect()
   }, [open, appId])
-  useEffect(() => { setVisitIdx(0); setScreenId('') }, [appId])
+  useEffect(() => {
+    const i = at === undefined ? -1 : visits.findIndex(v => at >= v.start - 50 && at <= v.end)
+    setVisitIdx(Math.max(0, i))
+    setScreenId(i >= 0 ? visits[i].screens.find(s => at! >= s.start && at! < s.end)?.id ?? '' : '')
+  }, [appId, at, visits])
 
   const name = session ? 'phiên' : appLabel(names, appId)
   if (!visits.length) {
@@ -95,7 +101,7 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
         </div>
       ),
     }] : []),
-    ...visit.screens.map((s, i) => ({ key: s.id, idx: i + 1, appId: s.appId, edge: session && i === 0 ? undefined : visit.edges[i], node: card(s) })),
+    ...visit.screens.map((s, i) => ({ key: s.id, idx: i + 1, appId: s.appId, time: s.start, edge: session && i === 0 ? undefined : visit.edges[i], node: card(s) })),
     ...(!session && visit.to ? [{
       key: 'to', idx: visit.screens.length + 1, edge: visit.edges[visit.screens.length], node: (
         <div className="mf-end">
@@ -148,7 +154,7 @@ function pickDefault(v: FlowVisit): FlowScreen | undefined {
 }
 
 /** One box of the flow (a screen, or where the user came from / went) and the arrow that leads into it. */
-interface Unit { key: string, idx: number, appId?: string, edge?: FlowEdge, node: ReactNode }
+interface Unit { key: string, idx: number, appId?: string, time?: number, edge?: FlowEdge, node: ReactNode }
 
 /** Sizes the CSS uses (.mf-card, .mf-end, .mf-edge, .mf-group): rows are packed with them. */
 const CARD_W = 190
@@ -201,7 +207,7 @@ function Snake({ units, width, framed, play, label, onApp }: {
   framed: boolean
   play: boolean
   label: (appId: string) => { text: string, colour: number }
-  onApp?: (appId: string) => void
+  onApp?: (appId: string, at: number) => void
 }) {
   const rows = packRows(units, width, framed)
   return (
@@ -229,7 +235,7 @@ function Snake({ units, width, framed, play, label, onApp }: {
                       <div className={`mf-group c${lab.colour}`} style={last ? undefined : { flexGrow: f.length - 1 }}>
                         <span className="mf-group-head">
                           {onApp && f[0].appId && !NOT_AN_APP.test(f[0].appId)
-                            ? <button type="button" onClick={() => onApp(f[0].appId!)} title="Xem luồng riêng của app này">{lab.text} ›</button>
+                            ? <button type="button" onClick={() => onApp(f[0].appId!, f[0].time ?? 0)} title="Xem luồng riêng của app này">{lab.text} ›</button>
                             : <span>{lab.text}</span>}
                         </span>
                         <div className="mf-frame-items">{items(f)}</div>
