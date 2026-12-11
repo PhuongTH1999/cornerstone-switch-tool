@@ -179,9 +179,10 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
           fileName={`luong-${(log.fileName.split('_')[0] || 'log').replace(/[^\w-]/g, '')}-${session ? (narrowed ? 'nguoi-dung-feedback' : 'toan-phien') : appId.replace(/^vn\.momo\./, '')}.png`}
           title={title} summary={summary} source={`${log.fileName} · ${log.overview.startClock.slice(0, 8)} – ${log.overview.endClock.slice(0, 8)}`}
           legend={`Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · lý do dưới mũi tên: lần bấm hoặc lần mở app ngay trước${session ? ' · mỗi khung màu là một app' : ' · khung nét đứt: ngoài mini app'}`}
+          width={exportWidth(units.length)}
           onDone={err => { setExporting(false); setExportError(err) }}
         >
-          <Snake units={units} width={EXPORT_W - 48} framed={session} play={false} label={appName} />
+          <Snake units={units} width={exportWidth(units.length) - 48} framed={session} play={false} label={appName} />
         </FlowExport>
       )}
 
@@ -210,15 +211,23 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
   )
 }
 
-/** Width of the exported picture (px, drawn at 2x) */
-const EXPORT_W = 1600
+/**
+ * Width of the exported picture (px, drawn at 2x). A long flow gets a wider picture, so it comes out
+ * about 16:10 instead of a thin strip that every viewer shrinks to fit: about 300 px of row per box,
+ * 210 px per row, solved for height ≈ 0.6 × width; 1600 to 4800 px (9600 at 2x, under the 16384 px
+ * a canvas may have).
+ */
+function exportWidth(boxes: number): number {
+  return Math.round(Math.min(4800, Math.max(1600, Math.sqrt((boxes * 300 * 210) / 0.6))))
+}
 
 /**
  * Draws the flow off screen at a fixed width, with a title and where it came from, turns it into a PNG
  * (html-to-image, loaded only now) and downloads it.
  */
-function FlowExport({ fileName, title, summary, source, legend, onDone, children }: {
+function FlowExport({ fileName, title, summary, source, legend, width, onDone, children }: {
   fileName: string
+  width: number
   title: string
   summary: string
   source: string
@@ -257,7 +266,7 @@ function FlowExport({ fileName, title, summary, source, legend, onDone, children
     return () => { cancelled = true }
   }, [])
   return createPortal(
-    <div ref={ref} className="mf-export" style={{ width: EXPORT_W }} aria-hidden="true">
+    <div ref={ref} className="mf-export" style={{ width }} aria-hidden="true">
       <div className="mf-export-head">
         <h2 className="fl-h2">{title}</h2>
         <p className="fl-muted">{summary}</p>
