@@ -1087,3 +1087,19 @@ $dbg-types: (nav: var(--fl-c5), bridge: var(--fl-c7), api: var(--info), render: 
   &.k-enter .mf-kind { color: var(--text-secondary); }
 }
 .fl-range-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--primary); border-radius: 999px; background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--text); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+
+/* Whole-session flow: screens of one app inside a frame of that app's colour */
+@for $i from 1 through 8 {
+  .mf-group.c#{$i} { --mf-app: var(--fl-c#{$i}); }
+}
+.mf-group {
+  flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px; border: 1px solid color-mix(in srgb, var(--mf-app, var(--border)) 60%, transparent);
+  border-radius: 16px; background: color-mix(in srgb, var(--mf-app, transparent) 6%, transparent);
+  > .mf-flow { padding: 0; }
+}
+.mf-group-head {
+  font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--mf-app, var(--text-secondary));
+  button { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; &:hover { text-decoration: underline; } }
+}
+[data-theme='dark'] .mf-group-head { filter: brightness(1.35); }
+.mf-flow .mf-flow { gap: 0; }

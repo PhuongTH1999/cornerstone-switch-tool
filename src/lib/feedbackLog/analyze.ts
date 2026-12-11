@@ -1,6 +1,6 @@
 // Turn a parsed feedback log into the facts the overview page shows.
 // Every name and code comes from the log; anything inferred is marked `inferred: true`.
-import { extractPayload, type LogEntry, type ParsedLog } from './parse'
+import { extractPayload, parseKvMap, type LogEntry, type ParsedLog } from './parse'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
@@ -172,7 +172,25 @@ function findDevice(entries: LogEntry[]): DeviceInfo {
 
 function buildJourney(entries: LogEntry[], names: Record<string, string>, endTime: number): JourneyStop[] {
   const stops: JourneyStop[] = []
+  const TRACKED = /event: (trail_start|auto_screen_navigated) \| params: (\{.*)/
   for (const e of entries) {
+    // MoMoTracker (app 5.19+): trail_start opens a mini app, auto_screen_navigated is a screen
+    const t = e.kind === 'open' || e.kind === 'screen' || !e.modules.includes('MoMoTracker') ? null : TRACKED.exec(e.message)
+    if (t) {
+      const q = parseKvMap(t[2])
+      const appId = q ? str(q.app_id) : ''
+      if (!appId) continue
+      if (t[1] === 'trail_start') {
+        if (stops.some(s => s.type === 'open' && s.appId === appId && e.time - s.time < 2000)) continue
+        stops.push({ entryIndex: e.index, time: e.time, clock: e.clock, name: appLabel(names, appId), appId, code: '', type: 'open', durationMs: 0 })
+      } else {
+        const screen = str(q!.screen_name)
+        // The same screen from onFocusTrack a moment before or after: one stop
+        if (stops.slice(-3).some(s => s.type === 'screen' && s.appId === appId && s.name === screen && Math.abs(e.time - s.time) < 1500)) continue
+        stops.push({ entryIndex: e.index, time: e.time, clock: e.clock, name: screen || appLabel(names, appId), appId, code: '', type: 'screen', durationMs: 0 })
+      }
+      continue
+    }
     const p = e.kind === 'open' || e.kind === 'screen' ? extractPayload(e.message) : undefined
     if (!isObj(p)) continue
     if (e.kind === 'open') {
@@ -181,6 +199,9 @@ function buildJourney(entries: LogEntry[], names: Record<string, string>, endTim
       const code = str(p.code) || str(p.featureCode)
       const last = stops[stops.length - 1]
       if (last && last.appId === appId && last.code === code && e.time - last.time < 2000) continue
+      // trail_start of the same open, logged just before
+      const twin = stops.find(s => s.type === 'open' && s.appId === appId && !s.code && Math.abs(e.time - s.time) < 2000)
+      if (twin) { Object.assign(twin, { name, code }); continue }
       stops.push({ entryIndex: e.index, time: e.time, clock: e.clock, name, appId, code, type: 'open', durationMs: 0 })
     } else {
       const appId = str(p.app_id)
@@ -188,9 +209,21 @@ function buildJourney(entries: LogEntry[], names: Record<string, string>, endTim
       const code = str(p.feature_code)
       const last = stops[stops.length - 1]
       if (last && last.type === 'screen' && last.name === screen && last.appId === appId) continue
+      const echo = stops.slice(-3).find(s => s.type === 'screen' && s.appId === appId && s.name === screen && Math.abs(e.time - s.time) < 1500)
+      if (echo) { if (!echo.code) echo.code = code; continue }
       stops.push({ entryIndex: e.index, time: e.time, clock: e.clock, name: screen || appLabel(names, appId), appId, code, type: 'screen', durationMs: 0 })
     }
   }
+  stops.sort((a, b) => a.time - b.time)
+  // trail_start also fires for the MoMo shell and for background trails: keep it only when a screen of that app follows
+  const kept = stops.filter((s, i) => {
+    if (s.type !== 'open' || s.code) return true
+    if (s.appId === 'vn.momo.platform') return false
+    const next = stops.slice(i + 1).find(x => x.type === 'screen')
+    return !!next && next.appId === s.appId && next.time - s.time <= 5000
+  })
+  stops.length = 0
+  stops.push(...kept)
   stops.forEach((s, i) => { s.durationMs = Math.max(0, (stops[i + 1]?.time ?? endTime) - s.time) })
   return stops
 }

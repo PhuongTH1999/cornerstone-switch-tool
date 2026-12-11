@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import FlowPanel from '../../components/miniapp/FlowPanel'
 import { useFeedbackLog, type LoadedLog } from '../../context/FeedbackLogContext'
 import { LogDropzone, LogFileBar } from '../../components/miniapp/LogImport'
 import { appLabel, fmt, shortAppId, type Issue, type JourneyStop } from '../../lib/feedbackLog/analyze'
@@ -77,6 +78,8 @@ function Overview({ log }: { log: LoadedLog }) {
 
       <Journey log={log} />
 
+      <SessionFlow log={log} />
+
       <div className="fl-columns">
         <section className="panel" aria-labelledby="issues-h">
           <h2 id="issues-h" className="fl-h2">{o.issues.length ? `${o.issues.length} vấn đề kỹ thuật trong phiên` : 'Không thấy vấn đề kỹ thuật nào'}</h2>
@@ -145,6 +148,12 @@ function Overview({ log }: { log: LoadedLog }) {
       </div>
     </div>
   )
+}
+
+/** Every screen of the session as a flow; a line or an app opens in Xem log. */
+function SessionFlow({ log }: { log: LoadedLog }) {
+  const navigate = useNavigate()
+  return <FlowPanel log={log} appId="" onLine={i => navigate(logLink(i))} onApp={a => navigate(`/miniapp/feedback/log?app=${encodeURIComponent(a)}`)} />
 }
 
 function Journey({ log }: { log: LoadedLog }) {

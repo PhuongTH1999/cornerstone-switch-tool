@@ -37,6 +37,7 @@ export interface FlowStep {
 export interface FlowScreen {
   id: string
   name: string
+  appId: string
   start: number
   end: number
   clock: string
@@ -114,8 +115,8 @@ function placesOf(entries: LogEntry[]): ScreenMark[] {
 }
 
 /** Taps of one app, one per physical tap (events less than 150 ms apart merged, the most telling label kept). */
-function tapsOf(entries: LogEntry[], appId: string): Array<{ e: LogEntry, label: string }> {
-  const raw = entries.filter(e => isClick(e) && e.apps.includes(appId))
+function tapsOf(entries: LogEntry[], appId?: string): Array<{ e: LogEntry, label: string }> {
+  const raw = entries.filter(e => isClick(e) && (!appId || e.apps.includes(appId)))
   const out: Array<{ e: LogEntry, label: string }> = []
   for (const e of raw) {
     const label = clickLabel(e)
@@ -178,65 +179,9 @@ export function buildFlows(log: ParsedLog, cns: CnsReport, appNames: Record<stri
 
     const inVisit = (t: number) => t >= s.time - 50 && t <= end
     const visitTaps = taps.filter(t => inVisit(t.e.time))
-    const screens: FlowScreen[] = marks.map((m, k) => {
-      const start = m.e.time
-      const stop = marks[k + 1]?.e.time ?? end
-      const inside = (t: number) => t >= start && t < stop
-      const steps: FlowStep[] = []
-      let shownMs: number | undefined
-      let snapshot = false
-      for (const e of E) {
-        if (!inside(e.time)) continue
-        const t = track(e)
-        if (t?.name === 'auto_screen_displayed' && str(t.p.screen_name) === m.name && shownMs === undefined) {
-          shownMs = Number(t.p.duration) || undefined
-          if (shownMs !== undefined) steps.push({ kind: 'shown', time: e.time, clock: e.clock, entry: e.index, text: `Hiển thị xong sau ${ms(shownMs)}`, note: 'auto_screen_displayed' })
-        } else if (t && ((t.name === 'feature_feedback' && str(t.p.action) === 'screenshot') || (t.name === 'feature_app_platform' && str(t.p.action) === 'user_screenshot'))) {
-          // One screenshot logs several events, not always in time order: keep the earliest
-          const dup = steps.find(x => x.kind === 'snapshot' && Math.abs(e.time - x.time) < 2000)
-          if (!dup) steps.push({ kind: 'snapshot', time: e.time, clock: e.clock, entry: e.index, text: 'Người dùng chụp màn hình' })
-          else if (e.time < dup.time) Object.assign(dup, { time: e.time, clock: e.clock, entry: e.index })
-          snapshot = true
-        } else if (t && (t.name === 'auto_bottomsheet_displayed' || t.name === 'auto_popup_displayed') && (appOf(t.p) === appId || str(t.p.screen_name) === m.name)) {
-          if (!steps.some(x => x.kind === 'sheet' && e.time - x.time < 1000)) {
-            const what = str(t.p.title) && str(t.p.title) !== 'null' ? `"${str(t.p.title)}"` : `<${str(t.p.component_name) || '—'}>`
-            steps.push({ kind: 'sheet', time: e.time, clock: e.clock, entry: e.index, text: `${t.name === 'auto_popup_displayed' ? 'Hiện popup' : 'Hiện bottom sheet'} ${what}` })
-          }
-        } else if (e.kind === 'error' && e.apps.includes(appId)) {
-          steps.push({ kind: 'error', time: e.time, clock: e.clock, entry: e.index, text: e.message.slice(0, 160) })
-        } else if (e.http && e.apps.includes(appId) && !/cornerstone-portal/.test(e.http.path)) {
-          steps.push({ kind: 'api', time: e.time, clock: e.clock, entry: e.index, text: `${e.http.method} ${e.http.path.replace(/^[^/]*\/\/?[^/]+/, '').replace(/\?.*/, '')}`, technical: true })
-        }
-      }
-      for (const tap of visitTaps.filter(t => inside(t.e.time))) {
-        steps.push({ kind: 'click', time: tap.e.time, clock: tap.e.clock, entry: tap.e.index, text: tap.label ? `Bấm ${tap.label}` : 'Bấm (log không ghi tên nút)' })
-      }
-      for (const g of cns.mounts.filter(g => g.appId === appId && inside(g.time))) {
-        const sent = g.mounts.filter(x => x.state === 'request').map(x => x.refId)
-        steps.push({
-          kind: 'mount', time: g.time, clock: g.clock, entry: g.mounts[0].entry,
-          text: `Gắn ${g.mounts.length} block${g.refIds.length > 1 ? ` thuộc ${g.refIds.length} refID` : ''}: ${g.mounts.map(x => x.blockId).join(' + ')}`,
-          note: sent.length ? `${sent.length < g.mounts.length ? 'chỉ ' : ''}${[...new Set(sent)].join(', ')} gửi request` : 'không block nào gửi request',
-        })
-      }
-      const calls = cns.calls.filter(c => c.appId === appId && inside(c.start) && c.requestEntry !== undefined)
-      for (const c of calls) steps.push({ kind: 'cns', time: c.start, clock: c.startClock, entry: c.requestEntry!, text: `Cornerstone ${c.refId}${c.blockId ? ` · ${c.blockId}` : ''}`, note: c.result === 'error' ? 'lỗi' : c.result === 'success' ? 'thành công' : undefined, technical: true })
-      steps.sort((a, b) => a.time - b.time)
-      steps.unshift({ kind: 'enter', time: start, clock: m.e.clock, entry: m.e.index, text: `Vào ${m.name}`, note: k > 0 ? `từ ${marks[k - 1].name}` : from ? `từ ${from.label}` : undefined })
-      const next = marks[k + 1]?.name ?? to?.label
-      if (next) steps.push({ kind: 'leave', time: stop, clock: (marks[k + 1]?.e ?? exitMark?.e)?.clock ?? '', entry: (marks[k + 1]?.e ?? exitMark?.e)?.index ?? m.e.index, text: `Sang ${next}` })
-      return {
-        id: `s${m.e.index}`,
-        name: m.name,
-        start, end: stop, clock: m.e.clock, durationMs: stop - start, shownMs,
-        apiCount: steps.filter(x => x.kind === 'api').length,
-        cnsCount: calls.length,
-        clickCount: steps.filter(x => x.kind === 'click').length,
-        errorCount: steps.filter(x => x.kind === 'error').length,
-        snapshot,
-        steps,
-      }
-    })
+    const screens: FlowScreen[] = marks.map((m, k) => describeScreen(E, cns, m, marks[k + 1]?.e.time ?? end, visitTaps,
+      k > 0 ? `từ ${marks[k - 1].name}` : from ? `từ ${from.label}` : undefined,
+      marks[k + 1] ? { label: marks[k + 1].name, e: marks[k + 1].e } : to && exitMark ? { label: to.label, e: exitMark.e } : undefined))
 
     // Edges: into each screen, then out to the next app
     const edgeInto = (t: number, prevT: number, first: boolean): FlowEdge => {
@@ -261,4 +206,125 @@ export function buildFlows(log: ParsedLog, cns: CnsReport, appNames: Record<stri
     visits.push({ start: s.time, end, clock: s.clock, from, to, screens, edges, noScreens: marks.length === 0, summary })
   })
   return visits
+}
+
+type Tap = { e: LogEntry, label: string }
+
+/** One screen, from its mark until `stop`: what the user did there and what the app did, in time order. */
+function describeScreen(E: LogEntry[], cns: CnsReport, m: ScreenMark, stop: number, taps: Tap[], enterNote: string | undefined, next: { label: string, e: LogEntry } | undefined): FlowScreen {
+  const appId = m.app
+  const start = m.e.time
+  const inside = (t: number) => t >= start && t < stop
+  const steps: FlowStep[] = []
+  let shownMs: number | undefined
+  let snapshot = false
+  for (const e of E) {
+    if (!inside(e.time)) continue
+    const t = track(e)
+    if (t?.name === 'auto_screen_displayed' && str(t.p.screen_name) === m.name && shownMs === undefined) {
+      shownMs = Number(t.p.duration) || undefined
+      if (shownMs !== undefined) steps.push({ kind: 'shown', time: e.time, clock: e.clock, entry: e.index, text: `Hiển thị xong sau ${ms(shownMs)}`, note: 'auto_screen_displayed' })
+    } else if (t && ((t.name === 'feature_feedback' && str(t.p.action) === 'screenshot') || (t.name === 'feature_app_platform' && str(t.p.action) === 'user_screenshot'))) {
+      // One screenshot logs several events, not always in time order: keep the earliest
+      const dup = steps.find(x => x.kind === 'snapshot' && Math.abs(e.time - x.time) < 2000)
+      if (!dup) steps.push({ kind: 'snapshot', time: e.time, clock: e.clock, entry: e.index, text: 'Người dùng chụp màn hình' })
+      else if (e.time < dup.time) Object.assign(dup, { time: e.time, clock: e.clock, entry: e.index })
+      snapshot = true
+    } else if (t && (t.name === 'auto_bottomsheet_displayed' || t.name === 'auto_popup_displayed') && (appOf(t.p) === appId || str(t.p.screen_name) === m.name)) {
+      if (!steps.some(x => x.kind === 'sheet' && e.time - x.time < 1000)) {
+        const what = str(t.p.title) && str(t.p.title) !== 'null' ? `"${str(t.p.title)}"` : `<${str(t.p.component_name) || '—'}>`
+        steps.push({ kind: 'sheet', time: e.time, clock: e.clock, entry: e.index, text: `${t.name === 'auto_popup_displayed' ? 'Hiện popup' : 'Hiện bottom sheet'} ${what}` })
+      }
+    } else if (e.kind === 'error' && e.apps.includes(appId)) {
+      steps.push({ kind: 'error', time: e.time, clock: e.clock, entry: e.index, text: e.message.slice(0, 160) })
+    } else if (e.http && e.apps.includes(appId) && !/cornerstone-portal/.test(e.http.path)) {
+      steps.push({ kind: 'api', time: e.time, clock: e.clock, entry: e.index, text: `${e.http.method} ${e.http.path.replace(/^[^/]*\/\/?[^/]+/, '').replace(/\?.*/, '')}`, technical: true })
+    }
+  }
+  for (const tap of taps.filter(t => inside(t.e.time))) {
+    steps.push({ kind: 'click', time: tap.e.time, clock: tap.e.clock, entry: tap.e.index, text: tap.label ? `Bấm ${tap.label}` : 'Bấm (log không ghi tên nút)' })
+  }
+  for (const g of cns.mounts.filter(g => g.appId === appId && inside(g.time))) {
+    const sent = g.mounts.filter(x => x.state === 'request').map(x => x.refId)
+    steps.push({
+      kind: 'mount', time: g.time, clock: g.clock, entry: g.mounts[0].entry,
+      text: `Gắn ${g.mounts.length} block${g.refIds.length > 1 ? ` thuộc ${g.refIds.length} refID` : ''}: ${g.mounts.map(x => x.blockId).join(' + ')}`,
+      note: sent.length ? `${sent.length < g.mounts.length ? 'chỉ ' : ''}${[...new Set(sent)].join(', ')} gửi request` : 'không block nào gửi request',
+    })
+  }
+  const calls = cns.calls.filter(c => c.appId === appId && inside(c.start) && c.requestEntry !== undefined)
+  for (const c of calls) steps.push({ kind: 'cns', time: c.start, clock: c.startClock, entry: c.requestEntry!, text: `Cornerstone ${c.refId}${c.blockId ? ` · ${c.blockId}` : ''}`, note: c.result === 'error' ? 'lỗi' : c.result === 'success' ? 'thành công' : undefined, technical: true })
+  steps.sort((a, b) => a.time - b.time)
+  steps.unshift({ kind: 'enter', time: start, clock: m.e.clock, entry: m.e.index, text: `Vào ${m.name}`, note: enterNote })
+  if (next) steps.push({ kind: 'leave', time: stop, clock: next.e.clock, entry: next.e.index, text: `Sang ${next.label}` })
+  return {
+    id: `s${m.e.index}`,
+    name: m.name,
+    appId,
+    start, end: stop, clock: m.e.clock, durationMs: stop - start, shownMs,
+    apiCount: steps.filter(x => x.kind === 'api').length,
+    cnsCount: calls.length,
+    clickCount: steps.filter(x => x.kind === 'click').length,
+    errorCount: steps.filter(x => x.kind === 'error').length,
+    snapshot,
+    steps,
+  }
+}
+
+/** The same screen logged by two sources (onFocusTrack and auto_screen_navigated) this close is one visit. */
+const SAME_MARK_MS = 1500
+
+/**
+ * The whole session: every screen of every app in order (MoMo home, each mini app, the feedback screen),
+ * with the tap or app open that led to each one.
+ */
+export function buildSessionFlow(log: ParsedLog, cns: CnsReport, appNames: Record<string, string>): FlowVisit | null {
+  const E = log.entries
+  const marks: ScreenMark[] = []
+  for (const p of placesOf(E)) {
+    if (p.e.kind === 'open') continue
+    const last = marks[marks.length - 1]
+    if (last && last.app === p.app && last.name === p.name) continue
+    // onFocusTrack and the tracker can disagree on order by a few ms: drop the echo of the screen before
+    const prev = marks[marks.length - 2]
+    if (last && prev && prev.app === p.app && prev.name === p.name && p.e.time - prev.e.time <= SAME_MARK_MS) continue
+    marks.push(p)
+  }
+  if (!marks.length) return null
+  const opens = E.filter(e => {
+    if (e.kind === 'open') return true
+    const t = track(e)
+    return !!t && t.name === 'trail_start'
+  }).map(e => {
+    const p = e.kind === 'open' ? extractPayload(e.message) : track(e)!.p
+    return { e, app: isObj(p) ? str(p.appId) || str(p.app_id) : '' }
+  })
+  // In the whole session a tap belongs to the screen on show at that moment, whatever app it names
+  const allTaps = tapsOf(E)
+  const logEnd = E.length ? E[E.length - 1].time : marks[marks.length - 1].e.time
+  const screens = marks.map((m, k) => {
+    const prev = marks[k - 1]
+    const enterNote = prev ? `từ ${prev.app === m.app ? prev.name : `${appLabel(appNames, prev.app)} · ${prev.name}`}` : undefined
+    const next = marks[k + 1]
+    return describeScreen(E, cns, m, next?.e.time ?? logEnd, allTaps,
+      enterNote, next ? { label: next.app === m.app ? next.name : `${appLabel(appNames, next.app)} · ${next.name}`, e: next.e } : undefined)
+  })
+  const edges: FlowEdge[] = screens.map((sc, k) => {
+    if (k === 0) return { ms: 0, via: '' }
+    const prevT = screens[k - 1].start
+    const opened = sc.appId !== screens[k - 1].appId && opens.some(o => o.app === sc.appId && o.e.time > prevT - 50 && o.e.time <= sc.start + 50)
+    const tap = [...allTaps].reverse().find(x => x.e.time <= sc.start && sc.start - x.e.time <= TAP_BEFORE_NAV_MS && x.e.time >= prevT && x.label)
+    const via = tap ? `bấm ${tap.label}` : opened ? `mở ${appLabel(appNames, sc.appId)}` : 'tự chuyển'
+    return { ms: sc.start - prevT, via }
+  })
+  const appVisits = screens.filter((s, k) => k === 0 || screens[k - 1].appId !== s.appId).length
+  const labels = allTaps.map(t => t.label).filter(Boolean)
+  const parts = [`${screens.length} màn hình`, `${appVisits} lượt vào app`]
+  if (labels.length) parts.push(`${labels.length} lần bấm có tên nút`)
+  if (screens.some(x => x.snapshot)) parts.push('có chụp màn hình')
+  return {
+    start: screens[0].start, end: logEnd, clock: screens[0].clock,
+    screens, edges, noScreens: false,
+    summary: `${parts.join(' · ')}, trong ${ms(logEnd - screens[0].start)}.`,
+  }
 }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { MASK, maskSecrets } from '../src/lib/feedbackLog/mask'
 import { TRUNCATED_KEY, appsOf, miniAppOf, entryFields, tryJson, extractPayload, parseKvMap, parseLog, tryTruncatedJson } from '../src/lib/feedbackLog/parse'
 import { analyzeLog } from '../src/lib/feedbackLog/analyze'
-import { buildFlows } from '../src/lib/feedbackLog/flow'
+import { buildFlows, buildSessionFlow } from '../src/lib/feedbackLog/flow'
 import { SAME_SCREEN_MS, analyzeCornerstone, cnsLineRole, mixedRefIds, segmentsOf, type CnsCall } from '../src/lib/feedbackLog/cornerstone'
 
 // Synthetic log: same shapes as a real feedback log, no real user data.
@@ -266,4 +266,27 @@ test('Flow: screens of one mini app in order, the tap that led to each, and wher
   assert.equal(v.screens[0].clickCount, 1)
   assert.equal(v.screens[0].shownMs, 1000)
   assert.deepEqual(v.screens[1].steps.map(s => s.kind), ['enter', 'click', 'leave'])
+})
+
+test('Flow: the whole session lists every app\'s screens, and the overview journey counts tracker opens', () => {
+  const L = (t: string, rest: string) => `2026-12-11 14:40:${t} GMT+07:00 INFO ${rest}`
+  const T = (t: string, ev: string, params: string) => L(t, `[Module: MoMoTracker] event: ${ev} | params: {${params}}`)
+  const text = [
+    T('50:000', 'auto_screen_navigated', 'app_id=vn.momo.platform, screen_name=Home, pre_screen_name=null'),
+    T('50:500', 'trail_start', 'app_id=vn.momo.appx'),
+    T('51:000', 'roothome_component_clicked', 'app_id=vn.momo.platform, service=landing_page_ota'),
+    T('51:400', 'trail_start', 'app_id=vn.momo.travel'),
+    T('52:000', 'auto_screen_navigated', 'app_id=vn.momo.travel, screen_name=HomeScreen, pre_screen_name=null'),
+    T('55:000', 'service_button_clicked', 'app_id=vn.momo.travel, button_name=promotion'),
+    T('55:600', 'auto_screen_navigated', 'app_id=vn.momo.travel, screen_name=Wrapper, pre_screen_name=HomeScreen'),
+    T('59:000', 'auto_screen_navigated', 'app_id=vn.momo.helpcenter, screen_name=Feedback, pre_screen_name=Wrapper'),
+  ].join('\n')
+  const parsed = parseLog(text)
+  const v = buildSessionFlow(parsed, analyzeCornerstone(parsed, {}), {})!
+  assert.deepEqual(v.screens.map(s => `${s.appId.slice(8)}/${s.name}`), ['platform/Home', 'travel/HomeScreen', 'travel/Wrapper', 'helpcenter/Feedback'])
+  assert.deepEqual(v.edges.slice(1).map(e => e.via), ['bấm landing_page_ota', 'bấm promotion', 'tự chuyển'])
+  // appx trail without a screen is background; travel's is a real open
+  const journey = analyzeLog(parsed).journey
+  assert.deepEqual(journey.filter(s => s.type === 'open').map(s => s.appId), ['vn.momo.travel'])
+  assert.equal(journey.filter(s => s.type === 'screen').length, 4)
 })

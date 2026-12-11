@@ -57,7 +57,7 @@ function Viewer({ log }: { log: LoadedLog }) {
   const [onlyImportant, setOnlyImportant] = useState(false)
   const [hideNoise, setHideNoise] = useState(true)
   const [level, setLevel] = useState('')
-  const [app, setApp] = useState('')
+  const [app, setApp] = useState(() => params.get('app') ?? '')
   /** Set from the flow panel: only lines of one screen's time span */
   const [range, setRange] = useState<{ start: number, end: number, label: string } | null>(null)
   useEffect(() => setRange(null), [app])
@@ -135,7 +135,7 @@ function Viewer({ log }: { log: LoadedLog }) {
         <span className="fl-muted fl-count" aria-live="polite">{filtered.length.toLocaleString('vi-VN')} / {entries.length.toLocaleString('vi-VN')} dòng</span>
       </div>
 
-      {app && <FlowPanel log={log} appId={app} range={range} onRange={setRange} onLine={i => select(entries[i])} />}
+      <FlowPanel log={log} appId={app} range={range} onRange={setRange} onLine={i => select(entries[i])} onApp={setApp} />
 
       <div className="fl-viewer-body">
         <div ref={listRef} className="fl-lines" role="listbox" aria-label="Các dòng log" tabIndex={0} onKeyDown={onKeyDown} aria-activedescendant={selected ? `line-${selected.index}` : undefined}>
