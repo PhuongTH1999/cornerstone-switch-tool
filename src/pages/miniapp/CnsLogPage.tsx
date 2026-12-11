@@ -4,7 +4,7 @@ import { useFeedbackLog, type LoadedLog } from '../../context/FeedbackLogContext
 import { LogDropzone, LogFileBar, MaskedText } from '../../components/miniapp/LogImport'
 import JsonTree from '../../components/miniapp/JsonTree'
 import { fmt } from '../../lib/feedbackLog/analyze'
-import { cnsLineRole, sdkSummary, type CnsCall, type CnsFlow, type CnsResult, type CnsSegmentKind } from '../../lib/feedbackLog/cornerstone'
+import { cnsLineRole, cnsSelfLog, sdkSummary, type CnsCall, type CnsFlow, type CnsResult, type CnsSegmentKind } from '../../lib/feedbackLog/cornerstone'
 import { extractPayload } from '../../lib/feedbackLog/parse'
 import { logLink } from './FeedbackLogPage'
 import '../../styles/miniapp.scss'
@@ -258,8 +258,38 @@ function CallDetail({ log }: { log: LoadedLog }) {
                 </div>
                 <div>
                   <h4><span className="tag cns-res">Response</span> cornerstone::parsedData{current.responseEntry !== undefined && <> · <Link to={logLink(current.responseEntry)}>mở dòng log</Link></>}</h4>
-                  {current.response ? <div className="fl-code"><JsonTree key={`r${current.id}`} value={current.response} openDepth={2} /></div>
-                    : <p className="fl-muted">Log không có response của request này. Tầng HTTP chỉ ghi request; response chỉ có khi SDK Cornerstone ghi cornerstone::parsedData.</p>}
+                  {current.response ? <div className="fl-code"><JsonTree key={`r${current.id}`} value={current.response} openDepth={2} /></div> : (
+                    <p className="notice fl-noresp">
+                      Log không có nội dung response của request này. Dòng <code>cornerstone::parsedData</code> chỉ thấy trong log từ app 5.19.0{current.appVersion ? <>; request này từ app <strong>{current.appVersion}</strong></> : null}.
+                      {(current.resultEntry !== undefined || current.widgetResponses.length > 0) && ' Dưới đây là những gì log có, không phải body của response.'}
+                    </p>
+                  )}
+                  {current.resultEntry !== undefined && (() => {
+                    const e = entries[current.resultEntry]
+                    const received = current.marks.received
+                    return (
+                      <>
+                        <h5 className="fl-resp-h"><span className={`tag ${current.result === 'error' ? 'cns-error' : 'cns-res'}`}>SDK {current.result === 'error' ? 'lỗi' : 'xong'}</span> View Response của SDK trong mini app · <Link to={logLink(current.resultEntry)}>mở dòng log</Link></h5>
+                        <div className="fl-code"><JsonTree key={`s${current.id}`} value={{
+                          result: current.result === 'error' ? 'View Error Response' : 'View Success Response',
+                          requestId: current.requestId,
+                          blockId: current.blockId,
+                          time: e.clock,
+                          ...(received !== undefined ? { afterHttpLineMs: e.time - received } : {}),
+                        }} /></div>
+                      </>
+                    )
+                  })()}
+                  {current.widgetResponses.map(i => {
+                    const e = entries[i]
+                    const end = current.marks.sdk ?? current.marks.parsed ?? current.marks.received ?? e.time
+                    return (
+                      <div key={i}>
+                        <h5 className="fl-resp-h"><span className="tag cns-res">Widget API</span> [CORNERSTONE API] response api · widget Cornerstone ghi sau {fmt.ms(e.time - end)} · <Link to={logLink(i)}>mở dòng log</Link></h5>
+                        <div className="fl-code"><JsonTree key={`w${i}`} value={extractPayload(e.message) ?? e.message} openDepth={2} /></div>
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
               {headers.length > 0 && (
@@ -278,7 +308,10 @@ function CallDetail({ log }: { log: LoadedLog }) {
   )
 }
 
-const SDK_NAMES: Record<string, string> = { init: 'init: bắt đầu gọi', parsedData: 'parsedData: response', tracking: 'tracking: sự kiện gửi đi' }
+const SDK_NAMES: Record<string, string> = {
+  init: 'init: bắt đầu gọi', parsedData: 'parsedData: response', tracking: 'tracking: sự kiện gửi đi',
+  'CORNERSTONE API': 'CORNERSTONE API: widget gọi API', 'CORNERSTONE OBSERVER': 'CORNERSTONE OBSERVER',
+}
 
 /** Every line the Cornerstone SDK wrote itself, for the Cornerstone team to read as is. */
 function SdkLogs({ log }: { log: LoadedLog }) {
@@ -287,13 +320,13 @@ function SdkLogs({ log }: { log: LoadedLog }) {
   const [name, setName] = useState('')
   const [openIndex, setOpenIndex] = useState<number | null>(null)
   if (!names.length) return null
-  const lines = log.parsed.entries.filter(e => /^cornerstone::\w+/.test(e.message) && (!name || e.message.startsWith(`cornerstone::${name}`)))
+  const lines = log.parsed.entries.filter(e => { const n = cnsSelfLog(e); return n !== null && (!name || n === name) })
   const total = names.reduce((n, k) => n + counts[k], 0)
   return (
     <section className="panel fl-flush" aria-labelledby="sdk-h">
       <div className="fl-panel-head">
-        <h2 id="sdk-h" className="fl-h2">Log Cornerstone SDK tự ghi · {total} dòng</h2>
-        <span className="fl-muted">Dòng <code>[Method: CORNERSTONE] cornerstone::…</code>, giữ nguyên nội dung (đã che dữ liệu nhạy cảm)</span>
+        <h2 id="sdk-h" className="fl-h2">Log Cornerstone tự ghi · {total} dòng</h2>
+        <span className="fl-muted">Dòng <code>[Method: CORNERSTONE] cornerstone::…</code> (SDK) và <code>[CORNERSTONE …]</code> của widget <code>vn.momo.cornerstone</code>, giữ nguyên nội dung (đã che dữ liệu nhạy cảm)</span>
       </div>
       <div className="dbg-chips fl-sdk-chips" role="tablist" aria-label="Loại log SDK">
         <button type="button" role="tab" aria-selected={!name} className={`dbg-chip${!name ? ' is-on' : ''}`} onClick={() => setName('')}>Tất cả <span>{total}</span></button>
@@ -301,7 +334,7 @@ function SdkLogs({ log }: { log: LoadedLog }) {
       </div>
       <ol className="fl-sdk-list">
         {lines.map(e => {
-          const kind = /^cornerstone::(\w+)/.exec(e.message)![1]
+          const kind = cnsSelfLog(e)!
           const role = cnsLineRole(e)
           const open = openIndex === e.index
           return (

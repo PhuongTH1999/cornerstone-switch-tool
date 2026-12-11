@@ -13,7 +13,7 @@ const overview = analyzeLog(parsed)
 const cns = analyzeCornerstone(parsed, overview.appNames)
 
 test('parses lines, batches, prefixes and time', () => {
-  assert.equal(parsed.entries.length, 22)
+  assert.equal(parsed.entries.length, 23)
   assert.equal(parsed.batches, 2)
   assert.equal(parsed.timezone, 'GMT+07:00')
   const first = parsed.entries[0]
@@ -113,7 +113,10 @@ test('cornerstone: block timing split at the HTTP line, Home without response', 
   // No sign line in this part of the log: mount → HTTP line cannot be split into prep and network
   assert.deepEqual(block.segments, [{ kind: 'unsplit', offset: 0, ms: 500 }, { kind: 'process', offset: 500, ms: 250 }])
   assert.equal(block.totalMs, 750)
-  assert.equal(block.entryIndexes.length, 4)
+  // + the widget's own [CORNERSTONE API] response line 150 ms after the SDK result
+  assert.equal(block.entryIndexes.length, 5)
+  assert.equal(block.widgetResponses.length, 1)
+  assert.equal(parsed.entries[block.resultEntry!].message.includes('View Error Response'), true)
   const home = cns.calls.find(c => c.flow === 'home' && !c.response)!
   assert.equal(home.result, 'unknown')
   assert.equal(home.service, 'MoMo · Home')
@@ -143,7 +146,7 @@ test('cornerstone: SDK self-logs give the response and the moments of a call', (
   assert.deepEqual(response.first_loads, [])
   assert.equal(response[TRUNCATED_KEY], 'phần sau không có trong file log')
   assert.equal(call.entryIndexes.length, 6, 'init, sign, request, ops, parsedData, tracking')
-  assert.deepEqual(cns.sdkLogs, { init: 1, parsedData: 1, tracking: 1 })
+  assert.deepEqual(cns.sdkLogs, { 'CORNERSTONE API': 1, init: 1, parsedData: 1, tracking: 1 })
   assert.ok(cns.insights.some(i => i.title.includes('chờ hơn 1 giây')))
   // Self-logging service lines are shown, never hidden as background noise
   const init = parsed.entries.find(e => e.message.startsWith('cornerstone::init'))!

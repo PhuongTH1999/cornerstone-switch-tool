@@ -77,6 +77,12 @@ export interface CnsCall {
   response?: unknown
   responseEntry?: number
   backend?: CnsBackend
+  /** The mini app SDK line View Success/Error Response */
+  resultEntry?: number
+  /** [CORNERSTONE API] response api lines the Cornerstone widget wrote just after this call */
+  widgetResponses: number[]
+  /** app_code from the request header, e.g. 5.18.0 */
+  appVersion: string
   note: string
 }
 
@@ -119,6 +125,16 @@ const METRIC = /package_version_metric \| (\{.*\})/
 const VARIANT = /Platform variant detected :+ *(\w+)/
 const RESPONSE = /View (Success|Error) Response ::: requestId=([\w-]+) ::: blockId=([\w.-]+)/
 const SDK_LINE = /^cornerstone::(\w+)/
+/** The Cornerstone widget (AppID vn.momo.cornerstone) writes [CORNERSTONE API] response api : {...}, [CORNERSTONE OBSERVER] … */
+const WIDGET_LINE = /^\[(CORNERSTONE [A-Z ]+)\]/
+
+/** A line Cornerstone wrote about itself: cornerstone::name, or [CORNERSTONE …] from the widget. Returns its name. */
+export function cnsSelfLog(e: LogEntry): string | null {
+  const sdk = SDK_LINE.exec(e.message)
+  if (sdk) return sdk[1]
+  const widget = e.appId === 'vn.momo.cornerstone' ? WIDGET_LINE.exec(e.message) : null
+  return widget ? widget[1] : null
+}
 const SIGN = /sign request: \w+ (https?:\/\/[^\s:]+(?::\d+)?[^\s:]*)/
 const CNS_PATH = /cornerstone-portal-(app|api)\//
 
@@ -169,8 +185,15 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
   const signs: Array<{ e: LogEntry, path: string }> = []
   const receives: Array<{ e: LogEntry, api: string, backend: CnsBackend }> = []
   const sdkLogs: Record<string, number> = {}
+  const widgetResponses: LogEntry[] = []
 
   for (const e of entries) {
+    const widget = e.appId === 'vn.momo.cornerstone' ? WIDGET_LINE.exec(e.message) : null
+    if (widget) {
+      sdkLogs[widget[1]] = (sdkLogs[widget[1]] ?? 0) + 1
+      if (widget[1] === 'CORNERSTONE API' && e.message.includes('response api')) widgetResponses.push(e)
+      continue
+    }
     if (e.kind === 'cns') {
       const sdk = SDK_LINE.exec(e.message)
       if (sdk) {
@@ -288,6 +311,9 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
       response: a?.parsed?.payload,
       responseEntry: a?.parsed?.e.index,
       backend: a?.backend,
+      resultEntry: r.e.index,
+      widgetResponses: [],
+      appVersion: str(request?.http?.header?.app_code),
       note: request ? '' : 'Có phản hồi nhưng không thấy dòng request /app khớp blockId. Request có thể nằm ở lô log bị thiếu, hoặc block chỉ tải khi cuộn tới.',
     })
   }
@@ -338,6 +364,8 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
       response: a?.parsed?.payload,
       responseEntry: a?.parsed?.e.index,
       backend: a?.backend,
+      widgetResponses: [],
+      appVersion: str(q.http?.header?.app_code),
       note: a?.parsed ? ''
         : flow === 'home'
           ? 'Không có dòng cornerstone::parsedData sau request này, nên không xem được response. Thời gian chỉ đo tới lúc dòng HTTP được ghi.'
@@ -348,6 +376,19 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
   }
 
   calls.sort((x, y) => x.start - y.start)
+
+  // Widget API responses: give each to the call that ended last, up to 3 s before it
+  for (const w of widgetResponses) {
+    let best: CnsCall | undefined
+    for (const c of calls) {
+      const end = c.marks.sdk ?? c.marks.parsed ?? c.marks.received
+      if (end !== undefined && end <= w.time && w.time - end <= 3000 && (!best || end > (best.marks.sdk ?? best.marks.parsed ?? best.marks.received)!)) best = c
+    }
+    if (best) {
+      best.widgetResponses.push(w.index)
+      best.entryIndexes = [...best.entryIndexes, w.index].sort((x, y) => x - y)
+    }
+  }
 
 // Aggregate per service + refId + blockId
   const rowMap = new Map<string, CnsServiceRow>()
@@ -467,6 +508,8 @@ export function cnsLineRole(e: LogEntry): { label: string, tone: CnsLineTone } |
     if (sdk[1] === 'parsedData') return { label: 'Response', tone: 'res' }
     return { label: `SDK ${sdk[1]}`, tone: 'sdk' }
   }
+  const widget = e.appId === 'vn.momo.cornerstone' ? WIDGET_LINE.exec(e.message) : null
+  if (widget) return { label: widget[1] === 'CORNERSTONE API' ? 'Widget API' : 'Widget', tone: widget[1] === 'CORNERSTONE API' && e.message.includes('response') ? 'res' : 'sdk' }
   if (e.kind === 'cns') {
     if (/View Error Response/.test(e.message)) return { label: 'SDK lỗi', tone: 'error' }
     if (/View Success Response/.test(e.message)) return { label: 'SDK xong', tone: 'res' }
@@ -480,6 +523,8 @@ export function cnsLineRole(e: LogEntry): { label: string, tone: CnsLineTone } |
 
 /** A short line for a cornerstone:: SDK entry: what was asked for, or what came back. */
 export function sdkSummary(e: LogEntry): string {
+  const widget = e.appId === 'vn.momo.cornerstone' ? WIDGET_LINE.exec(e.message) : null
+  if (widget) return e.message.slice(widget[0].length).trim().slice(0, 220)
   const name = SDK_LINE.exec(e.message)?.[1]
   const p = extractPayload(e.message)
   if (!name || !isObj(p)) return e.message.slice(0, 200)

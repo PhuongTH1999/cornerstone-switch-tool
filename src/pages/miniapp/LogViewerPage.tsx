@@ -79,7 +79,7 @@ function Viewer({ log }: { log: LoadedLog }) {
       && (!hideNoise || !e.noise || e.index === selectedIndex)
       && (!level || e.level === level)
       && (!app || e.appId === app)
-      && (!q || e.raw.toLowerCase().includes(q)))
+      && (!q || e.raw.toLowerCase().includes(q) || kindOf(e).label.toLowerCase().includes(q)))
   }, [entries, query, onlyImportant, hideNoise, level, app, selectedIndex])
 
   // Make sure the selected line is rendered, then bring it into view

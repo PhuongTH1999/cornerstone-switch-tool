@@ -9,6 +9,7 @@
 2026-12-10 10:00:06:200 GMT+07:00 WARNING [AppID: vn.momo.paylaterverse] [BuildNumber: 2157] [2][miniapp-cnssdk-logger][INFO] Platform variant detected ::::: V5
 2026-12-10 10:00:06:500 GMT+07:00 WARNING [Module: HTTP] [Method: POST] [URL: https://m.mservice.io/cornerstone-portal-app/v1/app] [RequestPayload: --encrypted: false --body: {"blockId":"pl_ref_block_2","ref_id":"pl_ref","fromMiniApp":true} --encryptedBody:  --header: {"device_os":"ANDROID"}]--exception: none
 2026-12-10 10:00:06:750 GMT+07:00 WARNING [AppID: vn.momo.paylaterverse] [BuildNumber: 2157] [3][miniapp-cnssdk-logger][INFO] View Error Response ::: requestId=req1 ::: blockId=pl_ref_block_2
+2026-12-10 10:00:06:900 GMT+07:00 WARNING [AppID: vn.momo.cornerstone] [BuildNumber: 2070] [CORNERSTONE API] response api : {"response":{"success":true,"message":{}},"status":true}
 2026-12-10 10:00:07:000 GMT+07:00 WARNING [Module: [MiniAppFlow]] [Module: RNAppContainerView] [vn.momo.paylaterverse][credit_paylater_new][credit_paylater_new][RNAppContainerView@1] onRenderedState done! Load time: 1130 ms
 2026-12-10 10:00:08:000 GMT+07:00 WARNING [AppID: vn.momo.paylaterverse] [BuildNumber: 2157] [MINIAPP_TRACKING_EVENT] {"message":"Đã có lỗi xảy ra","errorCode":4434,"requestId":"r-1"}
 2026-12-10 10:00:09:000 GMT+07:00 WARNING [Module: HTTP] [Method: POST] [URL: https://payx.momo.vn/payment-platform/v1/order/extra?token=xyz123456] [RequestPayload: --encrypted: false --body: {"a":1} --encryptedBody:  --header: {}]--exception: none
