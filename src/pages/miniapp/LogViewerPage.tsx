@@ -8,6 +8,7 @@ import { appLabel, shortAppId } from '../../lib/feedbackLog/analyze'
 import { copyText } from '../../lib/clipboard'
 import { cnsLineRole } from '../../lib/feedbackLog/cornerstone'
 import FlowPanel from '../../components/miniapp/FlowPanel'
+import { appsWithFlow } from '../../lib/feedbackLog/flow'
 import '../../styles/miniapp.scss'
 
 const PAGE = 400
@@ -69,12 +70,14 @@ function Viewer({ log }: { log: LoadedLog }) {
   const selected = Number.isInteger(selectedIndex) ? entries[selectedIndex] : undefined
 
   const levels = useMemo(() => [...new Set(entries.map(e => e.level))], [entries])
-  // Every mini app the log talks about, most lines first
+  // Mini apps the log can draw a flow for (an open or a screen event names them), most lines first.
+  // Old app versions log no such events: their apps stay out of the picker.
   const apps = useMemo(() => {
+    const drawable = appsWithFlow(log.parsed)
     const n = new Map<string, number>()
-    for (const e of entries) for (const a of e.apps) n.set(a, (n.get(a) ?? 0) + 1)
+    for (const e of entries) for (const a of e.apps) if (drawable.has(a)) n.set(a, (n.get(a) ?? 0) + 1)
     return [...n.entries()].sort((a, b) => b[1] - a[1])
-  }, [entries])
+  }, [entries, log.parsed])
   const counts = useMemo(() => ({
     important: entries.filter(e => e.important).length,
     noise: entries.filter(e => e.noise).length,
@@ -136,6 +139,7 @@ function Viewer({ log }: { log: LoadedLog }) {
         <label htmlFor="fl-app" className="fl-appbar-label">Mini app</label>
         <select id="fl-app" className="fl-app-select" value={app} onChange={e => { setApp(e.target.value); setAppAt(undefined) }}>
           <option value="">Mọi mini app (cả phiên)</option>
+          {app && !apps.some(([a]) => a === app) && <option value={app}>{appLabel(names, app)} ({shortAppId(app)})</option>}
           {apps.map(([a, n]) => <option key={a} value={a}>{appLabel(names, a)} ({shortAppId(a)}) · {n.toLocaleString('vi-VN')} dòng</option>)}
         </select>
         <span className="fl-muted">Chọn một mini app để xem luồng và log của riêng app đó.</span>

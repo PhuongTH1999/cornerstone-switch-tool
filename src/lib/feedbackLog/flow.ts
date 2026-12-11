@@ -127,9 +127,10 @@ function tapsOf(entries: LogEntry[], appId?: string): Array<{ e: LogEntry, label
   return out
 }
 
+/** Apps the log can draw a flow for: at least one screen of theirs (onFocusTrack or auto_screen_navigated). */
 export function appsWithFlow(log: ParsedLog): Set<string> {
   const out = new Set<string>()
-  for (const p of placesOf(log.entries)) out.add(p.app)
+  for (const p of placesOf(log.entries)) if (p.e.kind !== 'open') out.add(p.app)
   return out
 }
 
