@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { LoadedLog } from '../../context/FeedbackLogContext'
 import { appLabel } from '../../lib/feedbackLog/analyze'
@@ -46,6 +47,9 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
   const [open, setOpen] = useState(true)
   /** The whole flow in a full-screen dialog */
   const [full, setFull] = useState(false)
+  /** Set while the PNG is being drawn: an off-screen copy of the flow is rendered for it */
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   // Session mode: the whole session, or only what led to the feedback (the default when there is one)
   const sentAt = log.overview.feedback ? log.parsed.entries[log.overview.feedback.entryIndex]?.time : undefined
   const lead = useMemo(() => (session && visits[0] ? beforeFeedback(visits[0], sentAt) : null), [session, visits, sentAt])
@@ -138,6 +142,12 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
     ? 'Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · mỗi khung màu là một app · bấm một màn hình để xem người dùng đã làm gì, bấm tên app để xem luồng riêng của app đó'
     : 'Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · khung nét đứt: ngoài mini app · bấm một màn hình để xem người dùng đã làm gì'
 
+  const exportButton = (
+    <button type="button" className="btn btn-outline btn-sm" onClick={() => { setExportError(''); setExporting(true) }} disabled={exporting || !visit.screens.length}>
+      {exporting ? 'Đang tạo ảnh…' : '⤓ Tải ảnh PNG'}
+    </button>
+  )
+
   return (
     <section className="panel mf-panel" aria-labelledby="mf-h">
       <div className="mf-head">
@@ -147,6 +157,7 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
         </div>
         <div className="mf-actions">
           {visitTabs}
+          {exportButton}
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setFull(true)} disabled={!visit.screens.length}>⛶ Xem toàn màn hình</button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Thu gọn' : 'Mở luồng'}</button>
         </div>
@@ -162,8 +173,20 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
         </>
       )}
 
+      {exportError && <p className="notice notice-error mf-note" role="alert">{exportError}</p>}
+      {exporting && (
+        <FlowExport
+          fileName={`luong-${(log.fileName.split('_')[0] || 'log').replace(/[^\w-]/g, '')}-${session ? (narrowed ? 'nguoi-dung-feedback' : 'toan-phien') : appId.replace(/^vn\.momo\./, '')}.png`}
+          title={title} summary={summary} source={`${log.fileName} · ${log.overview.startClock.slice(0, 8)} – ${log.overview.endClock.slice(0, 8)}`}
+          legend={`Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · lý do dưới mũi tên: lần bấm hoặc lần mở app ngay trước${session ? ' · mỗi khung màu là một app' : ' · khung nét đứt: ngoài mini app'}`}
+          onDone={err => { setExporting(false); setExportError(err) }}
+        >
+          <Snake units={units} width={EXPORT_W - 48} framed={session} play={false} label={appName} />
+        </FlowExport>
+      )}
+
       {full && (
-        <FlowDialog title={title} onClose={() => setFull(false)}>
+        <FlowDialog title={title} onClose={() => setFull(false)} actions={exportButton}>
           <div className="mf-dialog-head">
             {scopeTabs}
             <p className="fl-muted">{summary}</p>
@@ -187,11 +210,71 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
   )
 }
 
+/** Width of the exported picture (px, drawn at 2x) */
+const EXPORT_W = 1600
+
+/**
+ * Draws the flow off screen at a fixed width, with a title and where it came from, turns it into a PNG
+ * (html-to-image, loaded only now) and downloads it.
+ */
+function FlowExport({ fileName, title, summary, source, legend, onDone, children }: {
+  fileName: string
+  title: string
+  summary: string
+  source: string
+  legend: string
+  onDone: (error: string) => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let cancelled = false
+    const node = ref.current
+    if (!node) return
+    ;(async () => {
+      try {
+        const { toPng } = await import('html-to-image')
+        await document.fonts.ready
+        const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#111113'
+        // The copy sits off screen; the picture puts it back at 0,0
+        const opts = { pixelRatio: 2, backgroundColor: bg, width: node.offsetWidth, height: node.offsetHeight, style: { position: 'static', left: '0', top: '0' } }
+        let url: string
+        try {
+          url = await toPng(node, opts)
+        } catch {
+          url = await toPng(node, { ...opts, skipFonts: true }) // web fonts unreachable: system font
+        }
+        if (cancelled) return
+        const a = document.createElement('a')
+        a.href = url
+        a.download = fileName
+        a.click()
+        onDone('')
+      } catch (e) {
+        if (!cancelled) onDone(`Không tạo được ảnh: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [])
+  return createPortal(
+    <div ref={ref} className="mf-export" style={{ width: EXPORT_W }} aria-hidden="true">
+      <div className="mf-export-head">
+        <h2 className="fl-h2">{title}</h2>
+        <p className="fl-muted">{summary}</p>
+        <p className="fl-muted mf-export-source">{source}</p>
+      </div>
+      {children}
+      <p className="fl-note mf-legend">{legend}</p>
+    </div>,
+    document.body,
+  )
+}
+
 /** Rows shown in the panel; the rest open in the full-screen dialog */
 const INLINE_ROWS = 3
 
 /** Full-screen native dialog: Esc and the close button close it, the page behind does not scroll. */
-function FlowDialog({ title, onClose, children }: { title: string, onClose: () => void, children: ReactNode }) {
+function FlowDialog({ title, onClose, actions, children }: { title: string, onClose: () => void, actions?: ReactNode, children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -205,7 +288,10 @@ function FlowDialog({ title, onClose, children }: { title: string, onClose: () =
     <dialog ref={ref} className="mf-dialog" aria-labelledby="mf-dialog-title" onCancel={e => { e.preventDefault(); onClose() }}>
       <div className="mf-dialog-top">
         <h2 id="mf-dialog-title" className="fl-h2">{title}</h2>
-        <button type="button" className="btn btn-outline btn-sm" onClick={onClose} autoFocus>Đóng (Esc)</button>
+        <div className="mf-actions">
+          {actions}
+          <button type="button" className="btn btn-outline btn-sm" onClick={onClose} autoFocus>Đóng (Esc)</button>
+        </div>
       </div>
       {children}
     </dialog>
@@ -350,8 +436,8 @@ function Edge({ edge }: { edge?: FlowEdge }) {
     <div className="mf-edge" role="img" aria-label={edge ? `${edge.via}, ${sec(edge.ms)}` : undefined}>
       <span className="mf-edge-top">{edge ? sec(edge.ms) : ''}</span>
       <span className="mf-arrow">
-        <svg className="mf-arrow-line" aria-hidden="true"><line x1="0" y1="5" x2="100%" y2="5" /></svg>
-        <svg className="mf-arrow-head" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 1 L8 5 L0 9 Z" /></svg>
+        <svg className="mf-arrow-line" aria-hidden="true"><line x1="0" y1="5" x2="100%" y2="5" stroke="currentColor" strokeWidth="2" strokeDasharray="6 6" /></svg>
+        <svg className="mf-arrow-head" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 1 L8 5 L0 9 Z" fill="currentColor" /></svg>
       </span>
       <span className="mf-edge-bottom" title={edge?.via}>{edge?.via}</span>
     </div>
@@ -365,8 +451,8 @@ function Turn({ edge, side, framed }: { edge?: FlowEdge, side: 'left' | 'right',
       <div className="mf-turn-arm" style={{ width: CARD_W + (framed ? FRAME_W : 0) }}>
         <span className="mf-turn-label"><strong>{edge ? sec(edge.ms) : ''}</strong>{edge?.via && <span>{edge.via}</span>}</span>
         <svg className="mf-turn-line" viewBox="0 0 10 44" aria-hidden="true">
-          <line x1="5" y1="0" x2="5" y2="36" />
-          <path d="M1 36 L5 44 L9 36 Z" />
+          <line x1="5" y1="0" x2="5" y2="36" stroke="currentColor" strokeWidth="2" strokeDasharray="6 6" />
+          <path d="M1 36 L5 44 L9 36 Z" fill="currentColor" />
         </svg>
         <span />
       </div>
