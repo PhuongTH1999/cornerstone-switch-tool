@@ -83,16 +83,20 @@ function Viewer({ log }: { log: LoadedLog }) {
     noise: entries.filter(e => e.noise).length,
   }), [entries])
 
+  // Lines the native Cornerstone SDK writes (cornerstone::init, the /v1/app request, parsedData, tracking) name no
+  // app; the Cornerstone report ties them to the mini app whose block asked, so the app filter keeps them
+  const cnsLines = useMemo(() => new Set(app ? log.cns.calls.filter(c => c.appId === app).flatMap(c => c.entryIndexes) : []), [log, app])
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return entries.filter(e =>
       (!onlyImportant || e.important)
       && (!hideNoise || !e.noise || e.index === selectedIndex)
       && (!level || e.level === level)
-      && (!app || e.apps.includes(app) || e.index === selectedIndex)
+      && (!app || e.apps.includes(app) || cnsLines.has(e.index) || e.index === selectedIndex)
       && (!range || (e.time >= range.start && e.time < range.end))
       && (!q || e.raw.toLowerCase().includes(q) || kindOf(e).label.toLowerCase().includes(q)))
-  }, [entries, query, onlyImportant, hideNoise, level, app, range, selectedIndex])
+  }, [entries, query, onlyImportant, hideNoise, level, app, cnsLines, range, selectedIndex])
 
   // Make sure the selected line is rendered, then bring it into view
   const selectedPos = selected ? filtered.findIndex(e => e.index === selected.index) : -1
