@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { MASK, maskSecrets } from '../src/lib/feedbackLog/mask'
-import { TRUNCATED_KEY, appsOf, entryFields, tryJson, extractPayload, parseKvMap, parseLog, tryTruncatedJson } from '../src/lib/feedbackLog/parse'
+import { TRUNCATED_KEY, appsOf, miniAppOf, entryFields, tryJson, extractPayload, parseKvMap, parseLog, tryTruncatedJson } from '../src/lib/feedbackLog/parse'
 import { analyzeLog } from '../src/lib/feedbackLog/analyze'
 import { analyzeCornerstone, cnsLineRole, segmentsOf } from '../src/lib/feedbackLog/cornerstone'
 
@@ -184,4 +184,14 @@ test('mini app filter: a line belongs to every app it is about, not only its [Ap
   const related = parsed.entries.filter(e => e.apps.includes('vn.momo.paylaterverse'))
   assert.ok(related.length > own)
   assert.ok(related.some(e => e.kind === 'open') && related.some(e => e.kind === 'load'))
+})
+
+test('mini app filter lists mini apps only: widgets and flows fold into their app', () => {
+  assert.equal(miniAppOf('vn.momo.newsfeed.FeedComponentWidget'), 'vn.momo.newsfeed')
+  assert.equal(miniAppOf('vn.momo.cornerstone.Widget2'), 'vn.momo.cornerstone')
+  assert.equal(miniAppOf('vn.momo.platform.authentication'), 'vn.momo.platform')
+  assert.equal(miniAppOf('vn.momo.web.reward_game_06'), 'vn.momo.web.reward_game_06')
+  assert.equal(miniAppOf('vn.momo.web.reward_game_06.Widget'), 'vn.momo.web.reward_game_06')
+  assert.equal(miniAppOf('vn.momo.promotionhub'), 'vn.momo.promotionhub')
+  assert.deepEqual(appsOf('[vn.momo.expense.ExpenseWidget][w][] load', 'vn.momo.expense'), ['vn.momo.expense'])
 })

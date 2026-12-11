@@ -352,9 +352,21 @@ const APP_REFS = [
 ]
 
 /** Mini apps a line is about. sourceAppIdFromForTracking (the app that opened it) does not count. */
+/**
+ * The mini app an id belongs to. Widgets and flows live under their app
+ * (vn.momo.newsfeed.FeedComponentWidget, vn.momo.platform.authentication),
+ * so they fold into it. Only web games keep two levels (vn.momo.web.mega26):
+ * each one is its own mini app with its own name.
+ */
+export function miniAppOf(id: string): string {
+  const m = /^(vn\.momo\.([\w-]+))\.([\w-]+)/.exec(id)
+  if (!m) return id
+  return m[2] === 'web' ? `${m[1]}.${m[3]}` : m[1]
+}
+
 export function appsOf(text: string, own?: string): string[] {
-  const out = new Set<string>(own ? [own] : [])
-  for (const re of APP_REFS) for (const m of text.matchAll(re)) if (!m[1].startsWith('vn.momo.core.')) out.add(m[1])
+  const out = new Set<string>(own ? [miniAppOf(own)] : [])
+  for (const re of APP_REFS) for (const m of text.matchAll(re)) if (!m[1].startsWith('vn.momo.core.')) out.add(miniAppOf(m[1]))
   return [...out]
 }
 
