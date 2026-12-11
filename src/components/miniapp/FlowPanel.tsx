@@ -49,8 +49,10 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
   useLayoutEffect(() => {
     const el = boxRef.current
     if (!el) return
-    setWidth(el.clientWidth)
-    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)))
+    // A few px of slack so rounding never pushes a row past the edge
+    const fit = (w: number) => setWidth(Math.max(1, Math.floor(w) - 4))
+    fit(el.getBoundingClientRect().width)
+    const ro = new ResizeObserver(([e]) => fit(e.contentRect.width))
     ro.observe(el)
     return () => ro.disconnect()
   }, [open, appId])
