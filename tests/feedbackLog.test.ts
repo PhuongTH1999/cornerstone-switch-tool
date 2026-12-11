@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { MASK, maskSecrets } from '../src/lib/feedbackLog/mask'
 import { TRUNCATED_KEY, appsOf, miniAppOf, entryFields, tryJson, extractPayload, parseKvMap, parseLog, tryTruncatedJson } from '../src/lib/feedbackLog/parse'
 import { analyzeLog } from '../src/lib/feedbackLog/analyze'
-import { analyzeCornerstone, cnsLineRole, segmentsOf } from '../src/lib/feedbackLog/cornerstone'
+import { SAME_SCREEN_MS, analyzeCornerstone, cnsLineRole, mixedRefIds, segmentsOf, type CnsCall } from '../src/lib/feedbackLog/cornerstone'
 
 // Synthetic log: same shapes as a real feedback log, no real user data.
 const text = readFileSync(new URL('./fixtures/feedback-log-sample.yml', import.meta.url), 'utf8')
@@ -194,4 +194,22 @@ test('mini app filter lists mini apps only: widgets and flows fold into their ap
   assert.equal(miniAppOf('vn.momo.web.reward_game_06.Widget'), 'vn.momo.web.reward_game_06')
   assert.equal(miniAppOf('vn.momo.promotionhub'), 'vn.momo.promotionhub')
   assert.deepEqual(appsOf('[vn.momo.expense.ExpenseWidget][w][] load', 'vn.momo.expense'), ['vn.momo.expense'])
+})
+
+test('Cornerstone: alert when one screen asks for two different ref_ids', () => {
+  const call = (start: number, refId: string, appId = 'vn.momo.x') => ({ start, refId, appId, service: appId, startClock: '', blockId: '' }) as unknown as CnsCall
+  // Same app, 300 ms apart, no screen change: one screen, two ref_ids
+  const mixed = mixedRefIds([call(0, 'a'), call(300, 'b')], [])
+  assert.equal(mixed.length, 1)
+  assert.deepEqual(mixed[0].refIds, ['a', 'b'])
+  // A screen change between them: two screens
+  assert.equal(mixedRefIds([call(0, 'a'), call(3000, 'b')], [1500]).length, 0)
+  // Logged a little after the second call still counts (native and JS lines flush apart)
+  assert.equal(mixedRefIds([call(0, 'a'), call(3000, 'b')], [3300]).length, 0)
+  // Too far apart, other apps, or a ref_id the log lost: no alert
+  assert.equal(mixedRefIds([call(0, 'a'), call(SAME_SCREEN_MS + 1, 'b')], []).length, 0)
+  assert.equal(mixedRefIds([call(0, 'a'), call(300, 'b', 'vn.momo.y')], []).length, 0)
+  assert.equal(mixedRefIds([call(0, 'a'), call(300, '')], []).length, 0)
+  // Same ref_id twice is fine
+  assert.equal(mixedRefIds([call(0, 'a'), call(300, 'a')], []).length, 0)
 })

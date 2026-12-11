@@ -179,6 +179,8 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
   const responses: Array<{ e: LogEntry, ok: boolean, requestId: string, blockId: string }> = []
   const requests: LogEntry[] = []
   const screens: Array<{ e: LogEntry, appId: string, name: string, previous: string }> = []
+  /** start miniapp with props: the mini app the user just opened */
+  const opens: Array<{ e: LogEntry, appId: string }> = []
   const inits: Stamp[] = []
   const parsedData: Stamp[] = []
   const sdkTracking: LogEntry[] = []
@@ -213,6 +215,9 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
       if (r) responses.push({ e, ok: r[1] === 'Success', requestId: r[2], blockId: r[3] })
     } else if (isCnsRequest(e)) {
       requests.push(e)
+    } else if (e.kind === 'open') {
+      const appId = /\bappId=(vn\.momo\.[\w.-]+)/.exec(e.message)?.[1]
+      if (appId) opens.push({ e, appId })
     } else if (e.kind === 'screen') {
       const p = extractPayload(e.message)
       if (isObj(p)) screens.push({ e, appId: str(p.app_id), name: str(p.screen_name), previous: str(p.pre_screen_name) })
@@ -331,8 +336,10 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
     const { segments, totalMs, start = q.time } = segmentsOf(marks)
     const startEntry = [metric?.e, a?.init?.e, a?.sign, q].find(e => e && e.time === start) ?? q
     const screen = [...screens].reverse().find(s => s.e.time <= start)
-    const appId = metric?.e.appId ?? screen?.appId ?? ''
-    const service = metric ? appLabel(appNames, appId) : `${appLabel(appNames, appId)}${screen?.name ? ' · ' + screen.name : ''}`
+    // A mini app opened after the last screen focus owns its /app requests (Lịch sử and Tôi tabs log no focus)
+    const opened = flow === 'app' && !metric ? [...opens].reverse().find(o => o.e.time <= start && (!screen || o.e.time > screen.e.time)) : undefined
+    const appId = metric?.e.appId ?? opened?.appId ?? screen?.appId ?? ''
+    const service = metric || opened ? appLabel(appNames, appId) : `${appLabel(appNames, appId)}${screen?.name ? ' · ' + screen.name : ''}`
     const related = new Set<number>(relatedOf(q, a))
     if (metric) {
       for (const m of metrics) if (m.e.appId === metric.e.appId && m.refId === refId && m.e.time <= q.time && q.time - m.e.time < 10000) related.add(m.e.index)
@@ -438,9 +445,58 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
   }
 }
 
+/** Calls of the same app, at most this far apart with no screen change between them, count as one screen load. */
+export const SAME_SCREEN_MS = 5000
+/** Native and JS lines are flushed apart: a screen change logged up to this long after a call may have happened before it. */
+const NAV_SLACK_MS = 1000
+
+const NAVIGATED = /event: (?:auto|service)_screen_navigated\b/
+
+/** A line that says the user moved to another screen: screen focus, a mini app opening, or a *_screen_navigated event. */
+export function isNavigation(e: LogEntry): boolean {
+  return e.kind === 'screen' || e.kind === 'open' || (e.modules.includes('MoMoTracker') && NAVIGATED.test(e.message))
+}
+
+export interface MixedRefIds { screen: string, refIds: string[], calls: CnsCall[] }
+
+/**
+ * One screen that asked Cornerstone for more than one ref_id in one load.
+ * Calls of the same app chain into one load while they are at most
+ * SAME_SCREEN_MS apart and no screen change sits between them. An empty
+ * ref_id means the log lost it, so it does not count as a different one.
+ */
+export function mixedRefIds(calls: CnsCall[], navTimes: number[]): MixedRefIds[] {
+  const navBetween = (from: number, to: number) => navTimes.some(t => t > from && t <= to + NAV_SLACK_MS)
+  const loads = new Map<string, CnsCall[][]>()
+  for (const c of [...calls].filter(c => c.appId && c.refId).sort((a, b) => a.start - b.start)) {
+    const list = loads.get(c.appId) ?? []
+    const last = list[list.length - 1]
+    const prev = last?.[last.length - 1]
+    if (prev && c.start - prev.start <= SAME_SCREEN_MS && !navBetween(prev.start, c.start)) last.push(c)
+    else list.push([c])
+    loads.set(c.appId, list)
+  }
+  const out: MixedRefIds[] = []
+  for (const list of loads.values()) for (const load of list) {
+    const refIds = [...new Set(load.map(c => c.refId))]
+    if (refIds.length > 1) out.push({ screen: load[0].service, refIds, calls: load })
+  }
+  return out.sort((a, b) => a.calls[0].start - b.calls[0].start)
+}
+
 function buildInsights(calls: CnsCall[], metrics: Metric[], variants: Array<{ e: LogEntry, variant: string }>, entries: LogEntry[], appNames: Record<string, string>): CnsInsight[] {
   const out: CnsInsight[] = []
   const s = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1).replace('.', ',')} s` : `${ms} ms`)
+
+  // One screen asking for two different ref_ids
+  for (const g of mixedRefIds(calls, entries.filter(isNavigation).map(e => e.time))) {
+    out.push({
+      level: 'warning',
+      title: `${g.screen} gọi ${g.refIds.length} ref_id khác nhau lúc ${g.calls[0].startClock.slice(0, 8)}.`,
+      text: g.calls.map(c => `${c.startClock.slice(0, 12)} ${c.refId}${c.blockId ? ' (' + c.blockId + ')' : ''}`).join(' · ')
+        + '. Giữa các lệnh gọi không có dòng chuyển màn hình nào. Thường mỗi màn hình chỉ dùng một ref_id.',
+    })
+  }
 
   // Blocks that failed
   const byBlock = new Map<string, CnsCall[]>()
