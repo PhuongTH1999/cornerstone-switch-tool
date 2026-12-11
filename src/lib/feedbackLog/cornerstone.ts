@@ -21,6 +21,7 @@ import { appLabel } from './analyze'
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '')
+const uniq = (list: string[]) => [...new Set(list.filter(Boolean))]
 
 export type CnsFlow = 'app' | 'home'
 export type CnsResult = 'success' | 'error' | 'unknown'
@@ -119,6 +120,39 @@ export interface CnsReport {
   headers: Array<{ key: string, value: string, masked: boolean }>
   /** Lines the Cornerstone SDK wrote itself ([Method: CORNERSTONE] cornerstone::…), by name. */
   sdkLogs: Record<string, number>
+  /** Blocks the mini app SDK mounted together (package_version_metric lines a few ms apart), with what set them off. */
+  mounts: CnsMountGroup[]
+}
+
+/**
+ * request: the block sent its own /app request · response: no request of its own, but the SDK logged a
+ * View Response (its data came with another block's request) · none: mounted, no request, no response.
+ */
+export type CnsMountState = 'request' | 'response' | 'none'
+
+export interface CnsMount {
+  refId: string
+  blockId: string
+  packageVersion: string
+  variant: string
+  /** The package_version_metric line */
+  entry: number
+  state: CnsMountState
+  callId?: string
+}
+
+/** What the user did just before: a tap, a screen change, or opening a mini app. */
+export interface CnsTrigger { kind: 'click' | 'screen' | 'open', label: string, entry: number, gapMs: number }
+
+export interface CnsMountGroup {
+  id: string
+  time: number
+  clock: string
+  appId: string
+  service: string
+  mounts: CnsMount[]
+  refIds: string[]
+  trigger?: CnsTrigger
 }
 
 const METRIC = /package_version_metric \| (\{.*\})/
@@ -413,7 +447,6 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
   }
   const rows = [...rowMap.values()]
 
-  const uniq = (list: string[]) => [...new Set(list.filter(Boolean))]
   const results: Record<CnsResult, number> = { success: 0, error: 0, unknown: 0 }
   for (const c of calls) results[c.result]++
 
@@ -428,6 +461,7 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
     }
   }
 
+  const mounts = buildMounts(metrics, calls, entries, appNames)
   return {
     calls,
     rows,
@@ -439,9 +473,10 @@ export function analyzeCornerstone(parsed: ParsedLog, appNames: Record<string, s
     appRequests: requests.filter(q => flowOf(q) === 'app').length,
     results,
     packages: uniq(calls.map(c => c.packageVersion)),
-    insights: buildInsights(calls, metrics, variants, entries, appNames),
+    insights: buildInsights(calls, metrics, variants, entries, appNames, mounts),
     headers,
     sdkLogs,
+    mounts,
   }
 }
 
@@ -455,6 +490,92 @@ const NAVIGATED = /event: (?:auto|service)_screen_navigated\b/
 /** A line that says the user moved to another screen: screen focus, a mini app opening, or a *_screen_navigated event. */
 export function isNavigation(e: LogEntry): boolean {
   return e.kind === 'screen' || e.kind === 'open' || (e.modules.includes('MoMoTracker') && NAVIGATED.test(e.message))
+}
+
+const CLICKED = /event: (?:auto_component|service_button|service_component|roothome_component|auto_button|service_icon)_clicked\b/
+
+/** A tap the tracker logged: MoMoTracker *_clicked. */
+export function isClick(e: LogEntry): boolean {
+  return e.modules.includes('MoMoTracker') && CLICKED.test(e.message)
+}
+
+const GENERIC = /^(TouchableOpacity|Touchable\w*|Pressable|Button|View|Screen|null|undefined)?$/
+/** button_name, then icon_name, the home service, component_name: the first one that says something. */
+function clickLabel(e: LogEntry): string {
+  const p = parseKvMap(e.message.slice(e.message.indexOf('{')))
+  if (!p) return ''
+  for (const k of ['button_name', 'icon_name', 'service', 'component_name']) {
+    const v = str(p[k])
+    if (!GENERIC.test(v)) return v
+  }
+  return ''
+}
+
+/** package_version_metric lines this close together (same app) are one mount. */
+const MOUNT_GAP_MS = 150
+/** A tap this long before a mount set it off; a screen change this long before. */
+const CLICK_WINDOW_MS = 1500
+const NAV_WINDOW_MS = 3000
+
+function buildMounts(metrics: Metric[], calls: CnsCall[], entries: LogEntry[], appNames: Record<string, string>): CnsMountGroup[] {
+  const clicks = entries.filter(isClick)
+  const navs = entries.filter(isNavigation)
+  const sorted = metrics.filter(m => m.blockId).sort((a, b) => a.e.time - b.e.time)
+  const raw: Metric[][] = []
+  for (const m of sorted) {
+    const g = [...raw].reverse().find(x => x[0].e.appId === m.e.appId)
+    if (g && m.e.time - g[g.length - 1].e.time <= MOUNT_GAP_MS) g.push(m)
+    else raw.push([m])
+  }
+  return raw.map(list => {
+    const first = list[0]
+    const appId = first.e.appId ?? ''
+    const byBlock = new Map<string, Metric[]>()
+    for (const m of list) byBlock.set(m.blockId, [...(byBlock.get(m.blockId) ?? []), m])
+    const mounts: CnsMount[] = [...byBlock.values()].map(ms => {
+      const m = ms[0]
+      const candidates = calls.filter(c => c.entryIndexes.includes(m.e.index)
+        || (c.blockId === m.blockId && c.start >= m.e.time - 50 && c.start - m.e.time < 10000))
+      const call = candidates.find(c => c.requestEntry !== undefined) ?? candidates[0]
+      const state: CnsMountState = call?.requestEntry !== undefined ? 'request' : call && call.result !== 'unknown' ? 'response' : 'none'
+      return {
+        refId: m.refId,
+        blockId: m.blockId,
+        packageVersion: m.pkg,
+        variant: ms.map(x => x.variant).filter(v => v && !v.startsWith('detecting')).pop() ?? '',
+        entry: m.e.index,
+        state,
+        callId: call?.id,
+      }
+    })
+    // What set it off: the last tap just before (the most telling of a burst of tap events), else the last screen change
+    const start = first.e.time
+    const near = clicks.filter(c => c.time <= start && start - c.time <= CLICK_WINDOW_MS)
+    let trigger: CnsTrigger | undefined
+    if (near.length) {
+      const last = near[near.length - 1]
+      const burst = near.filter(c => last.time - c.time <= 150)
+      const best = [...burst].reverse().find(c => clickLabel(c)) ?? last
+      trigger = { kind: 'click', label: clickLabel(best) || 'một nút', entry: best.index, gapMs: start - best.time }
+    } else {
+      const nav = [...navs].reverse().find(n => n.time <= start && start - n.time <= NAV_WINDOW_MS)
+      if (nav) {
+        const p = extractPayload(nav.message.includes('params:') ? nav.message.slice(nav.message.indexOf('{')) : nav.message)
+        const label = isObj(p) ? str(p.screen_name) || str(p.code) || str(p.appId) : ''
+        trigger = { kind: nav.kind === 'open' ? 'open' : 'screen', label: label || 'màn hình mới', entry: nav.index, gapMs: start - nav.time }
+      }
+    }
+    return {
+      id: `m${first.e.index}`,
+      time: start,
+      clock: first.e.clock,
+      appId,
+      service: appLabel(appNames, appId),
+      mounts,
+      refIds: uniq(mounts.map(m => m.refId)),
+      trigger,
+    }
+  })
 }
 
 export interface MixedRefIds { screen: string, refIds: string[], calls: CnsCall[] }
@@ -484,12 +605,25 @@ export function mixedRefIds(calls: CnsCall[], navTimes: number[]): MixedRefIds[]
   return out.sort((a, b) => a.calls[0].start - b.calls[0].start)
 }
 
-function buildInsights(calls: CnsCall[], metrics: Metric[], variants: Array<{ e: LogEntry, variant: string }>, entries: LogEntry[], appNames: Record<string, string>): CnsInsight[] {
+function buildInsights(calls: CnsCall[], metrics: Metric[], variants: Array<{ e: LogEntry, variant: string }>, entries: LogEntry[], appNames: Record<string, string>, mounts: CnsMountGroup[] = []): CnsInsight[] {
   const out: CnsInsight[] = []
   const s = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1).replace('.', ',')} s` : `${ms} ms`)
 
+  // One tap mounting blocks of several refIDs at once
+  const multi = mounts.filter(g => g.refIds.length > 1 && g.trigger?.kind === 'click')
+  if (multi.length) {
+    out.push({
+      level: 'warning',
+      title: `${multi.length} lần bấm gắn block thuộc ${Math.max(...multi.map(g => g.refIds.length))} refID cùng lúc.`,
+      text: multi.slice(0, 6).map(g => {
+        const sent = g.mounts.filter(m => m.state === 'request').map(m => m.refId)
+        return `${g.trigger!.label}: ${g.mounts.map(m => m.blockId).join(' + ')}${sent.length && sent.length < g.mounts.length ? ` (chỉ ${uniq(sent).join(', ')} gửi request)` : ''}`
+      }).join(' · ') + (multi.length > 6 ? ` · và ${multi.length - 6} lần nữa` : '') + '. Xem bảng Lượt gắn block.',
+    })
+  }
+
   // One screen asking for two different ref_ids
-  for (const g of mixedRefIds(calls, entries.filter(isNavigation).map(e => e.time))) {
+  for (const g of mixedRefIds(calls, entries.filter(e => isNavigation(e) || isClick(e)).map(e => e.time))) {
     out.push({
       level: 'warning',
       title: `${g.screen} gọi ${g.refIds.length} ref_id khác nhau lúc ${g.calls[0].startClock.slice(0, 8)}.`,

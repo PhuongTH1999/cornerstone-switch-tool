@@ -1009,3 +1009,14 @@ $dbg-types: (nav: var(--fl-c5), bridge: var(--fl-c7), api: var(--info), render: 
   &:hover { color: var(--text); }
   &.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
 }
+
+/* Cornerstone: blocks mounted together */
+.fl-mounts {
+  tr.is-multi > * { background: color-mix(in srgb, var(--warning) 7%, transparent); }
+  .is-warning { color: var(--warning); }
+}
+.fl-mount-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none;
+  li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+}
+.fl-mount-ref { font-weight: 700; color: var(--text); }
+.fl-mono { font-family: var(--font-code); font-size: var(--text-xs); }

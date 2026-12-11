@@ -213,3 +213,26 @@ test('Cornerstone: alert when one screen asks for two different ref_ids', () => 
   // Same ref_id twice is fine
   assert.equal(mixedRefIds([call(0, 'a'), call(300, 'a')], []).length, 0)
 })
+
+test('Cornerstone: one tap that mounts blocks of two refIDs is one mount group, set off by that tap', () => {
+  const L = (t: string, rest: string) => `2026-12-11 14:40:${t} GMT+07:00 WARNING ${rest}`
+  const metric = (t: string, ref: string, block: string) => L(t, `[AppID: vn.momo.travel] [BuildNumber: 1] [5][miniapp-cnssdk-logger][INFO] package_version_metric | {"refId":"${ref}","packageVersion":"1.0.4","variant":"V5","blockId":"${block}"}`)
+  const text = [
+    L('59:292', '[Module: MoMoTracker] event: service_button_clicked | params: {screen_name=promotion, button_name=filter_airline, appId=vn.momo.travel}'),
+    L('59:302', '[Module: MoMoTracker] event: auto_component_clicked | params: {app_id=vn.momo.travel, screen_name=Wrapper, component_name=TouchableOpacity}'),
+    metric('59:331', 'OTAHome', 'OTAHome_block_7'),
+    metric('59:332', 'AirLineMain', 'AirLineMain_block_1'),
+    L('59:900', '[Module: HTTP] [Method: POST] [URL: https://m.mservice.io/cornerstone-portal-app/v1/app] [RequestPayload: --encrypted: false --body: {"ref_id":"AirLineMain","blockId":"AirLineMain_block_1","type":"HALF_BANNER"} --encryptedBody:  --header: {"app_code":"5.19.0"}]'),
+    L('59:950', '[AppID: vn.momo.travel] [BuildNumber: 1] [6][miniapp-cnssdk-logger][INFO] View Success Response ::: requestId=abc ::: blockId=AirLineMain_block_1'),
+  ].join('\n')
+  const r = analyzeCornerstone(parseLog(text), {})
+  assert.equal(r.mounts.length, 1)
+  const g = r.mounts[0]
+  assert.deepEqual(g.refIds, ['OTAHome', 'AirLineMain'])
+  assert.equal(g.trigger?.kind, 'click')
+  assert.equal(g.trigger?.label, 'filter_airline')
+  assert.deepEqual(g.mounts.map(m => m.state), ['none', 'request'])
+  assert.ok(r.insights.some(i => i.title.includes('1 lần bấm gắn block thuộc 2 refID')))
+  // the tap also starts a new load, so the tab change is not "one screen, two ref_ids"
+  assert.ok(!r.insights.some(i => i.title.includes('ref_id khác nhau')))
+})

@@ -4,7 +4,7 @@ import { useFeedbackLog, type LoadedLog } from '../../context/FeedbackLogContext
 import { LogDropzone, LogFileBar, MaskedText } from '../../components/miniapp/LogImport'
 import JsonTree from '../../components/miniapp/JsonTree'
 import { fmt } from '../../lib/feedbackLog/analyze'
-import { cnsLineRole, cnsSelfLog, sdkSummary, type CnsCall, type CnsFlow, type CnsResult, type CnsSegmentKind } from '../../lib/feedbackLog/cornerstone'
+import { cnsLineRole, cnsSelfLog, sdkSummary, type CnsCall, type CnsFlow, type CnsMountState, type CnsResult, type CnsSegmentKind } from '../../lib/feedbackLog/cornerstone'
 import { extractPayload } from '../../lib/feedbackLog/parse'
 import { logLink } from './FeedbackLogPage'
 import '../../styles/miniapp.scss'
@@ -57,6 +57,8 @@ function CnsReportView({ log }: { log: LoadedLog }) {
           ) : <p className="fl-muted">Không có gì bất thường.</p>}
         </section>
       </div>
+
+      <MountGroups log={log} />
 
       <CallDetail log={log} />
 
@@ -355,6 +357,71 @@ function SdkLogs({ log }: { log: LoadedLog }) {
           )
         })}
       </ol>
+    </section>
+  )
+}
+
+const MOUNT_STATE: Record<CnsMountState, { label: string, cls: string, title: string }> = {
+  request: { label: 'có request', cls: 'tag-success', title: 'Block gửi request /v1/app của riêng nó' },
+  response: { label: 'chỉ có response', cls: '', title: 'Không có request riêng; SDK vẫn ghi View Response (dữ liệu về cùng request của block khác)' },
+  none: { label: 'không request', cls: 'tag-warning', title: 'Block được gắn nhưng không thấy request lẫn response trong log' },
+}
+
+/** Each burst of package_version_metric lines: the blocks the SDK mounted together, and the tap or screen change before it. */
+function MountGroups({ log }: { log: LoadedLog }) {
+  const groups = log.cns.mounts
+  const multi = groups.filter(g => g.refIds.length > 1).length
+  const [onlyMulti, setOnlyMulti] = useState(multi > 0)
+  if (!groups.length) return null
+  const shown = onlyMulti ? groups.filter(g => g.refIds.length > 1) : groups
+  return (
+    <section className="panel fl-flush" aria-labelledby="mount-h">
+      <div className="fl-panel-head">
+        <h2 id="mount-h" className="fl-h2">Lượt gắn block</h2>
+        <span className="fl-muted">Các dòng <code>package_version_metric</code> cách nhau dưới 150 ms là một lượt. Cột "Do" là lần bấm hoặc lần chuyển màn hình ngay trước.</span>
+        <label className="fl-check">
+          <input type="checkbox" checked={onlyMulti} onChange={e => setOnlyMulti(e.target.checked)} />
+          Chỉ lượt có từ 2 refID ({multi})
+        </label>
+      </div>
+      <div className="fl-table-wrap">
+        <table className="fl-table fl-mounts">
+          <thead>
+            <tr>
+              <th scope="col">Thời điểm</th><th scope="col">Mini app</th><th scope="col">Do</th>
+              <th scope="col" className="num">refID</th><th scope="col">Block đã gắn (refID · blockID · request)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map(g => (
+              <tr key={g.id} className={g.refIds.length > 1 ? 'is-multi' : ''}>
+                <td><Link to={logLink(g.mounts[0].entry)} className="fl-mono">{g.clock.slice(0, 12)}</Link></td>
+                <th scope="row">{g.service}</th>
+                <td>
+                  {g.trigger ? (
+                    <Link to={logLink(g.trigger.entry)} title={`${fmt.ms(g.trigger.gapMs)} trước lượt gắn`}>
+                      {g.trigger.kind === 'click' ? 'Bấm ' : g.trigger.kind === 'open' ? 'Mở ' : 'Vào '}<code>{g.trigger.label}</code>
+                    </Link>
+                  ) : <span className="fl-muted">—</span>}
+                </td>
+                <td className="num"><strong className={g.refIds.length > 1 ? 'is-warning' : ''}>{g.refIds.length}</strong></td>
+                <td>
+                  <ul className="fl-mount-list">
+                    {g.mounts.map(m => (
+                      <li key={m.blockId}>
+                        <Link to={logLink(m.entry)} title="Mở dòng package_version_metric"><code className="fl-mount-ref">{m.refId}</code> <code>{m.blockId}</code></Link>
+                        <span className={`tag ${MOUNT_STATE[m.state].cls}`} title={MOUNT_STATE[m.state].title}>{MOUNT_STATE[m.state].label}</span>
+                        {m.packageVersion && <span className="fl-muted">{m.packageVersion}{m.variant ? ` · ${m.variant}` : ''}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="fl-note">"Do" được ghép theo thời gian: lần bấm trong 1,5 s trước lượt gắn, nếu không có thì lần chuyển màn hình trong 3 s. Log không ghi trực tiếp lần bấm nào gắn block nào.</p>
     </section>
   )
 }
