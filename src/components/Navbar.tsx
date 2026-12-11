@@ -86,7 +86,7 @@ export default function Navbar({ moduleId }: { moduleId?: string }) {
   const { user, logout, canManageMembers } = useAuth()
   const navigate = useNavigate()
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false)
-  const [theme, setTheme] = useState(() => document.documentElement.getAttribute('data-theme') || 'light')
+  const [theme, setTheme] = useState(() => document.documentElement.getAttribute('data-theme') || 'dark')
 
   const handleLogout = () => {
     logout()

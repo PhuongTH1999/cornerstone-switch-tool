@@ -13,13 +13,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <script>
-    // Apply theme before CSS paints
+    // Apply theme before CSS paints. Dark unless the user picked light before.
     (function () {
       try {
-        var t = localStorage.getItem('cornerstone-theme') || 'light';
+        var t = localStorage.getItem('cornerstone-theme') || 'dark';
         document.documentElement.setAttribute('data-theme', t);
       } catch (e) {
-        document.documentElement.setAttribute('data-theme', 'light');
+        document.documentElement.setAttribute('data-theme', 'dark');
       }
     })();
   </script>
