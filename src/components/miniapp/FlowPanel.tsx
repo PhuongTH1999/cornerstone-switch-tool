@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { LoadedLog } from '../../context/FeedbackLogContext'
 import { appLabel } from '../../lib/feedbackLog/analyze'
 import { buildFlows, buildSessionFlow, type FlowEdge, type FlowScreen, type FlowStepKind, type FlowVisit } from '../../lib/feedbackLog/flow'
@@ -43,6 +43,17 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
   const [screenId, setScreenId] = useState('')
   const [open, setOpen] = useState(true)
   const [play, setPlay] = useState(0)
+  // The flow snakes: rows are packed to the panel's width, measured here
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = boxRef.current
+    if (!el) return
+    setWidth(el.clientWidth)
+    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [open, appId])
   useEffect(() => { setVisitIdx(0); setScreenId('') }, [appId])
 
   const name = session ? 'phiên' : appLabel(names, appId)
@@ -58,6 +69,7 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
   const visit = visits[Math.min(visitIdx, visits.length - 1)]
   const screen = visit.screens.find(s => s.id === screenId) ?? pickDefault(visit)
   const order = [...new Set(visit.screens.map(s => s.appId))]
+  const appName = (id: string) => ({ text: appLabel(names, id), colour: order.indexOf(id) % 8 + 1 })
   const card = (s: FlowScreen) => (
     <button type="button" className={`mf-card${s === screen ? ' is-on' : ''}${s.errorCount ? ' is-error' : ''}`} aria-pressed={s === screen} onClick={() => setScreenId(s.id)}>
       <strong>{s.name}</strong>
@@ -72,6 +84,25 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
       </span>
     </button>
   )
+  const units: Unit[] = [
+    ...(!session ? [{
+      key: 'from', idx: 0, node: (
+        <div className="mf-end">
+          <span className="mf-end-cap">Mở từ</span>
+          {visit.from ? <button type="button" className="mf-link" onClick={() => onLine(visit.from!.entry)}><strong>{visit.from.label}</strong>{visit.from.tap && <span>bấm <code>{visit.from.tap}</code></span>}</button> : <span className="fl-muted">Không rõ</span>}
+        </div>
+      ),
+    }] : []),
+    ...visit.screens.map((s, i) => ({ key: s.id, idx: i + 1, appId: s.appId, edge: session && i === 0 ? undefined : visit.edges[i], node: card(s) })),
+    ...(!session && visit.to ? [{
+      key: 'to', idx: visit.screens.length + 1, edge: visit.edges[visit.screens.length], node: (
+        <div className="mf-end">
+          <span className="mf-end-cap">Rời mini app</span>
+          <button type="button" className="mf-link" onClick={() => onLine(visit.to!.entry)}><strong>{visit.to.label}</strong><span>{visit.to.clock.slice(0, 8)}</span></button>
+        </div>
+      ),
+    }] : []),
+  ]
 
   return (
     <section className="panel mf-panel" aria-labelledby="mf-h">
@@ -96,53 +127,8 @@ export default function FlowPanel({ log, appId, onLine, onRange, range = null, o
       {open && (
         <>
           {visit.noScreens && <p className="notice mf-note">Log có lượt mở {name} nhưng không có sự kiện màn hình bên trong app (MoMoTracker <code>auto_screen_navigated</code>), nên chỉ thấy điểm vào và điểm ra.</p>}
-          <div className="mf-scroll">
-            <ol className="mf-flow" key={play} aria-label="Các bước, theo thời gian">
-              {!session && (
-                <li className="mf-end">
-                  <span className="mf-end-cap">Mở từ</span>
-                  {visit.from ? <button type="button" className="mf-link" onClick={() => onLine(visit.from!.entry)}><strong>{visit.from.label}</strong>{visit.from.tap && <span>bấm <code>{visit.from.tap}</code></span>}</button> : <span className="fl-muted">Không rõ</span>}
-                </li>
-              )}
-              {session
-                ? runsOf(visit.screens).map((run, r) => (
-                  <li key={run[0].id} className="mf-pair">
-                    {r > 0 && <Edge edge={visit.edges[visit.screens.indexOf(run[0])]} />}
-                    <div className={`mf-group c${order.indexOf(run[0].appId) % 8 + 1}`}>
-                      <span className="mf-group-head">
-                        {onApp && !NOT_AN_APP.test(run[0].appId)
-                          ? <button type="button" onClick={() => onApp(run[0].appId)} title="Xem luồng riêng của app này">{appLabel(names, run[0].appId)} ›</button>
-                          : <span>{appLabel(names, run[0].appId)}</span>}
-                      </span>
-                      <ol className="mf-flow">
-                        {run.map((s, i) => (
-                          <li key={s.id} className="mf-pair">
-                            {i > 0 && <Edge edge={visit.edges[visit.screens.indexOf(s)]} />}
-                            <Step index={visit.screens.indexOf(s)} play={play > 0}>{card(s)}</Step>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  </li>
-                ))
-                : visit.screens.map((s, i) => (
-                  <li key={s.id} className="mf-pair">
-                    <Edge edge={visit.edges[i]} />
-                    <Step index={i + 1} play={play > 0}>{card(s)}</Step>
-                  </li>
-                ))}
-              {!session && visit.to && (
-                <li className="mf-pair">
-                  <Edge edge={visit.edges[visit.screens.length]} />
-                  <Step index={visit.screens.length + 1} play={play > 0}>
-                    <div className="mf-end">
-                      <span className="mf-end-cap">Rời mini app</span>
-                      <button type="button" className="mf-link" onClick={() => onLine(visit.to!.entry)}><strong>{visit.to.label}</strong><span>{visit.to.clock.slice(0, 8)}</span></button>
-                    </div>
-                  </Step>
-                </li>
-              )}
-            </ol>
+          <div className="mf-scroll" ref={boxRef}>
+            {width > 0 && <Snake key={play} units={units} width={width} framed={session} play={play > 0} label={appName} onApp={onApp} />}
           </div>
           <p className="fl-note mf-legend">{session
             ? 'Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · mỗi khung màu là một app · bấm một màn hình để xem người dùng đã làm gì, bấm tên app để xem luồng riêng của app đó'
@@ -159,34 +145,135 @@ function pickDefault(v: FlowVisit): FlowScreen | undefined {
   return [...v.screens].sort((a, b) => (b.clickCount * 3 + b.cnsCount + (b.snapshot ? 5 : 0)) - (a.clickCount * 3 + a.cnsCount + (a.snapshot ? 5 : 0)))[0]
 }
 
-/** Screens in a row that belong to the same app. */
-function runsOf(screens: FlowScreen[]): FlowScreen[][] {
-  const out: FlowScreen[][] = []
-  for (const s of screens) {
+/** One box of the flow (a screen, or where the user came from / went) and the arrow that leads into it. */
+interface Unit { key: string, idx: number, appId?: string, edge?: FlowEdge, node: ReactNode }
+
+/** Sizes the CSS uses (.mf-card, .mf-end, .mf-edge, .mf-group): rows are packed with them. */
+const CARD_W = 190
+const EDGE_W = 108
+const FRAME_W = 22
+
+/** Hosts (login, splash, feedback wrapper): no flow of their own worth opening. */
+const NOT_AN_APP = /^vn\.momo\.(compose-global|core)/
+
+/** Fill each row up to the panel's width; the next box starts a new row. */
+function packRows(units: Unit[], width: number, framed: boolean): Unit[][] {
+  const rows: Unit[][] = []
+  let row: Unit[] = []
+  let used = 0
+  for (const u of units) {
+    const newFrame = framed && (!row.length || row[row.length - 1].appId !== u.appId)
+    const add = (row.length ? EDGE_W : 0) + CARD_W + (newFrame ? FRAME_W : 0)
+    if (row.length && used + add > width) {
+      rows.push(row)
+      row = [u]
+      used = CARD_W + (framed ? FRAME_W : 0)
+    } else {
+      row.push(u)
+      used += add
+    }
+  }
+  if (row.length) rows.push(row)
+  return rows
+}
+
+/** Boxes of one row that belong to the same app. */
+function framesOf(row: Unit[]): Unit[][] {
+  const out: Unit[][] = []
+  for (const u of row) {
     const last = out[out.length - 1]
-    if (last && last[0].appId === s.appId) last.push(s)
-    else out.push([s])
+    if (last && last[0].appId === u.appId) last.push(u)
+    else out.push([u])
   }
   return out
 }
 
-/** Hosts (login, splash, feedback wrapper): no flow of their own worth opening. */
-const NOT_AN_APP = /^vn\.momo\.(compose-global|core)/
+/**
+ * Rows run left to right, then right to left, and so on: at the end of a row the arrow turns down
+ * on that side, like a snake. Rows other than the last stretch their arrows to the full width, so
+ * each turn sits right above the box it leads to.
+ */
+function Snake({ units, width, framed, play, label, onApp }: {
+  units: Unit[]
+  width: number
+  framed: boolean
+  play: boolean
+  label: (appId: string) => { text: string, colour: number }
+  onApp?: (appId: string) => void
+}) {
+  const rows = packRows(units, width, framed)
+  return (
+    <ol className="mf-snake" aria-label="Các bước, theo thời gian">
+      {rows.map((row, r) => {
+        const rev = r % 2 === 1
+        const last = r === rows.length - 1
+        // Inside a frame, every box but the first gets its arrow; at row level, every box but the row's first
+        const items = (list: Unit[]) => list.map((u, k) => (
+          <Fragment key={u.key}>
+            {k > 0 && u.edge && <Edge edge={u.edge} />}
+            <Step index={u.idx} play={play}>{u.node}</Step>
+          </Fragment>
+        ))
+        return (
+          <li key={row[0].key} className="mf-snake-row">
+            {r > 0 && <Turn edge={row[0].edge} side={rev ? 'right' : 'left'} framed={framed} />}
+            <div className={`mf-row-flow${rev ? ' is-rev' : ''}${last ? ' is-last' : ''}`}>
+              {framed
+                ? framesOf(row).map((f, k) => {
+                  const lab = label(f[0].appId ?? '')
+                  return (
+                    <Fragment key={f[0].key}>
+                      {k > 0 && f[0].edge && <Edge edge={f[0].edge} />}
+                      <div className={`mf-group c${lab.colour}`} style={last ? undefined : { flexGrow: f.length - 1 }}>
+                        <span className="mf-group-head">
+                          {onApp && f[0].appId && !NOT_AN_APP.test(f[0].appId)
+                            ? <button type="button" onClick={() => onApp(f[0].appId!)} title="Xem luồng riêng của app này">{lab.text} ›</button>
+                            : <span>{lab.text}</span>}
+                        </span>
+                        <div className="mf-frame-items">{items(f)}</div>
+                      </div>
+                    </Fragment>
+                  )
+                })
+                : items(row)}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
 
 function Edge({ edge }: { edge?: FlowEdge }) {
   return (
     <div className="mf-edge" role="img" aria-label={edge ? `${edge.via}, ${sec(edge.ms)}` : undefined}>
       <span className="mf-edge-top">{edge ? sec(edge.ms) : ''}</span>
-      <svg className="mf-arrow" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="0" y1="5" x2="92" y2="5" />
-        <path d="M92 1 L100 5 L92 9 Z" />
-      </svg>
+      <span className="mf-arrow">
+        <svg className="mf-arrow-line" aria-hidden="true"><line x1="0" y1="5" x2="100%" y2="5" /></svg>
+        <svg className="mf-arrow-head" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 1 L8 5 L0 9 Z" /></svg>
+      </span>
       <span className="mf-edge-bottom" title={edge?.via}>{edge?.via}</span>
     </div>
   )
 }
 
-function Step({ index, play, children }: { index: number, play: boolean, children: React.ReactNode }) {
+/** The arrow from the end of one row down to the start of the next, on the side where both are. */
+function Turn({ edge, side, framed }: { edge?: FlowEdge, side: 'left' | 'right', framed: boolean }) {
+  return (
+    <div className={`mf-turn is-${side}`} role="img" aria-label={edge ? `${edge.via}, ${sec(edge.ms)}` : undefined}>
+      <div className="mf-turn-arm" style={{ width: CARD_W + (framed ? FRAME_W : 0) }}>
+        <span className="mf-turn-label"><strong>{edge ? sec(edge.ms) : ''}</strong>{edge?.via && <span>{edge.via}</span>}</span>
+        <svg className="mf-turn-line" viewBox="0 0 10 44" aria-hidden="true">
+          <line x1="5" y1="0" x2="5" y2="36" />
+          <path d="M1 36 L5 44 L9 36 Z" />
+        </svg>
+        <span />
+      </div>
+    </div>
+  )
+}
+
+function Step({ index, play, children }: { index: number, play: boolean, children: ReactNode }) {
   return <div className={`mf-step${play ? ' is-play' : ''}`} style={{ animationDelay: `${index * 0.7}s` }}>{children}</div>
 }
 
