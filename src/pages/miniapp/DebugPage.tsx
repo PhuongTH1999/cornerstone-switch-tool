@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import JsonTree from '../../components/miniapp/JsonTree'
 import { MaskedText } from '../../components/miniapp/LogImport'
 import { copyText } from '../../lib/clipboard'
@@ -45,14 +46,30 @@ export default function DebugPage() {
     try { sessionStorage.setItem(SESSION_KEY, next.code) } catch { /* private mode */ }
   }, [])
 
+  // Started from a Miniapp home card: ?start=new creates a session, ?start=sample shows sample data, ?session=CODE reopens one
+  const [params, setParams] = useSearchParams()
+  const intent = useRef({ start: params.get('start'), session: params.get('session') })
+  useEffect(() => {
+    if (params.has('start') || params.has('session')) setParams({}, { replace: true })
+  }, [params, setParams])
+
   // Resume the session of this tab, or list open ones
   useEffect(() => {
     let cancelled = false
+    const { start: wanted, session: wantedCode } = intent.current
+    intent.current = { start: null, session: null }
+    if (wanted === 'sample') { setSession(SAMPLE_SESSION); setEvents(SAMPLE_EVENTS); setMode('sample') }
+    if (wanted === 'new') {
+      setBusy(true)
+      // Not tied to this effect run: in dev, StrictMode runs it twice and the second run no longer sees the intent
+      debugApi.create().then(showLive, (e: Error) => setError(e.message)).finally(() => setBusy(false))
+    }
     debugApi.list().then(list => {
       if (cancelled) return
       setOpenSessions(list)
-      let saved = ''
-      try { saved = sessionStorage.getItem(SESSION_KEY) ?? '' } catch { /* ignore */ }
+      if (wanted) return
+      let saved = wantedCode ?? ''
+      if (!saved) try { saved = sessionStorage.getItem(SESSION_KEY) ?? '' } catch { /* ignore */ }
       const resume = list.find(s => s.code === saved)
       if (resume) showLive(resume)
     }).catch((e: DebugApiError) => { if (!cancelled) { setOpenSessions([]); setServerNote(e.message) } })

@@ -17,8 +17,14 @@ import FeedbackLogPage from './pages/miniapp/FeedbackLogPage'
 import LogViewerPage from './pages/miniapp/LogViewerPage'
 import CnsLogPage from './pages/miniapp/CnsLogPage'
 import DebugPage from './pages/miniapp/DebugPage'
+import MiniappHomePage from './pages/miniapp/MiniappHomePage'
 
 /** Old Cornerstone URLs (/docs?doc=…, /tools, /dev-tools) keep working: same page, query and hash under /cornerstone. */
+function RedirectKeepQuery({ to }: { to: string }) {
+  const { search, hash } = useLocation()
+  return <Navigate to={`${to}${search}${hash}`} replace />
+}
+
 function MovedTo({ base }: { base: string }) {
   const { pathname, search, hash } = useLocation()
   return <Navigate to={`${base}${pathname}${search}${hash}`} replace />
@@ -51,13 +57,17 @@ function AppContent() {
         <Route path="dev-tools" element={<DevToolsPage />} />
       </Route>
       <Route path="/miniapp" element={<ProtectedRoute><ModuleRoute moduleId="miniapp" /></ProtectedRoute>}>
-        {/* The imported log lives in this provider, shared by the three tabs; nothing is stored */}
+        {/* The imported log lives in this provider, shared by the home cards and the three Log feedback tabs; nothing is stored */}
         <Route element={<FeedbackLogProvider />}>
-          <Route index element={<FeedbackLogPage />} />
-          <Route path="log" element={<LogViewerPage />} />
-          <Route path="cornerstone" element={<CnsLogPage />} />
+          <Route index element={<MiniappHomePage />} />
+          <Route path="feedback" element={<FeedbackLogPage />} />
+          <Route path="feedback/log" element={<LogViewerPage />} />
+          <Route path="feedback/cornerstone" element={<CnsLogPage />} />
+          <Route path="debug" element={<DebugPage />} />
+          {/* Links shared before Log feedback had its own section */}
+          <Route path="log" element={<RedirectKeepQuery to="/miniapp/feedback/log" />} />
+          <Route path="cornerstone" element={<RedirectKeepQuery to="/miniapp/feedback/cornerstone" />} />
         </Route>
-        <Route path="debug" element={<DebugPage />} />
       </Route>
       <Route path="/docs" element={<MovedTo base="/cornerstone" />} />
       <Route path="/tools" element={<MovedTo base="/cornerstone" />} />

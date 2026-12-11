@@ -13,7 +13,7 @@ const SEVERITY: Record<Issue['severity'], { label: string, cls: string }> = {
   low: { label: 'Nhẹ', cls: '' },
 }
 
-export const logLink = (entryIndex: number) => `/miniapp/log?line=${entryIndex}`
+export const logLink = (entryIndex: number) => `/miniapp/feedback/log?line=${entryIndex}`
 
 export default function FeedbackLogPage() {
   const { log } = useFeedbackLog()

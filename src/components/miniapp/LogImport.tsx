@@ -1,11 +1,12 @@
 import { useRef, useState, type DragEvent } from 'react'
+import { NavLink } from 'react-router-dom'
 import { useFeedbackLog } from '../../context/FeedbackLogContext'
 import Icon from '../Icon'
 import { MASK } from '../../lib/feedbackLog/mask'
 
 const ACCEPT = '.yml,.yaml,.log,.txt,text/plain'
 
-function useFilePicker() {
+export function useFilePicker(onLoaded?: () => void) {
   const { load } = useFeedbackLog()
   const input = useRef<HTMLInputElement>(null)
   const open = () => input.current?.click()
@@ -17,7 +18,7 @@ function useFilePicker() {
       hidden
       onChange={event => {
         const file = event.target.files?.[0]
-        if (file) void load(file)
+        if (file) void load(file).then(() => onLoaded?.())
         event.target.value = ''
       }}
     />
@@ -75,7 +76,27 @@ export function LogFileBar() {
         <button type="button" className="btn btn-ghost btn-sm" onClick={clear}>Đóng file</button>
       </span>
       {error && <p className="notice notice-danger" role="alert">{error}</p>}
+      <FeedbackTabs />
     </div>
+  )
+}
+
+const FEEDBACK_TABS = [
+  { to: '/miniapp/feedback', label: 'Tổng quan', icon: 'docs', end: true },
+  { to: '/miniapp/feedback/log', label: 'Xem log', icon: 'json', end: false },
+  { to: '/miniapp/feedback/cornerstone', label: 'Cornerstone', icon: 'layers', end: false },
+] as const
+
+/** The three ways to read the open file. Shown only once a file is open. */
+function FeedbackTabs() {
+  return (
+    <nav className="fl-subtabs" aria-label="Xem file log theo">
+      {FEEDBACK_TABS.map(t => (
+        <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => `fl-subtab${isActive ? ' active' : ''}`}>
+          <Icon name={t.icon} size={16} />{t.label}
+        </NavLink>
+      ))}
+    </nav>
   )
 }
 
