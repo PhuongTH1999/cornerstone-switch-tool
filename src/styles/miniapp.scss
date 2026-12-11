@@ -1158,3 +1158,17 @@ $dbg-types: (nav: var(--fl-c5), bridge: var(--fl-c7), api: var(--info), render: 
 }
 @media (max-width: 900px) { .mf-dialog-body { grid-template-columns: 1fr; grid-template-rows: auto auto; overflow-y: auto; } .mf-dialog-detail { border-left: 0; } }
 .mf-more { display: flex; justify-content: center; padding-top: 4px; }
+
+/* Trước khi góp ý / Toàn phiên: two big tabs, the open one filled in the brand colour */
+.mf-scope { display: flex; flex-wrap: wrap; gap: 8px; }
+.mf-scope-tab {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 220px; min-height: 52px; padding: 8px 16px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg-secondary); color: var(--text-secondary);
+  font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  strong { color: var(--text); font-size: var(--text-base, 15px); }
+  span { font-size: var(--text-xs); }
+  &:hover { border-color: color-mix(in srgb, var(--primary) 50%, var(--border)); }
+  &.active { border-color: var(--primary); background: var(--primary); color: rgb(255 255 255 / 0.85); strong { color: #fff; } }
+  &:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+}
+.mf-dialog-head .mf-scope { flex-basis: 100%; }

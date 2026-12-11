@@ -112,12 +112,6 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
   const summary = session ? `Từ ${visit.clock.slice(0, 8)} · ${visit.summary}` : `Lần mở ${visits.indexOf(visit) + 1}/${visits.length} · ${visit.clock.slice(0, 8)} · ${visit.summary}`
   const visitTabs = (
     <>
-      {session && lead && (
-        <div className="segmented" role="tablist" aria-label="Phạm vi luồng">
-          <button type="button" role="tab" aria-selected={scope === 'feedback'} className={scope === 'feedback' ? 'active' : ''} onClick={() => setScope('feedback')}>Trước khi góp ý · {lead.screens.length}</button>
-          <button type="button" role="tab" aria-selected={scope === 'all'} className={scope === 'all' ? 'active' : ''} onClick={() => setScope('all')}>Toàn phiên · {visits[0].screens.length}</button>
-        </div>
-      )}
           {visits.length > 1 && (
             <div className="segmented" role="tablist" aria-label="Lần mở">
               {visits.map((v, i) => (
@@ -126,6 +120,19 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
             </div>
           )}
     </>
+  )
+  // Two big tabs right under the title: what led to the feedback, or the whole session
+  const scopeTabs = session && lead && (
+    <div className="mf-scope" role="tablist" aria-label="Phạm vi luồng">
+      <button type="button" role="tab" aria-selected={scope === 'feedback'} className={`mf-scope-tab${scope === 'feedback' ? ' active' : ''}`} onClick={() => setScope('feedback')}>
+        <strong>Trước khi góp ý</strong>
+        <span>{lead.screens.length} màn hình dẫn tới góp ý</span>
+      </button>
+      <button type="button" role="tab" aria-selected={scope === 'all'} className={`mf-scope-tab${scope === 'all' ? ' active' : ''}`} onClick={() => setScope('all')}>
+        <strong>Toàn phiên</strong>
+        <span>{visits[0].screens.length} màn hình, từ đầu tới cuối log</span>
+      </button>
+    </div>
   )
   const legend = session
     ? 'Mũi tên chạy theo thứ tự thời gian · số trên mũi tên: thời gian từ bước trước · mỗi khung màu là một app · bấm một màn hình để xem người dùng đã làm gì, bấm tên app để xem luồng riêng của app đó'
@@ -147,6 +154,7 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
 
       {open && (
         <>
+          {scopeTabs}
           {visit.noScreens && <p className="notice mf-note">Log có lượt mở {name} nhưng không có sự kiện màn hình bên trong app (MoMoTracker <code>auto_screen_navigated</code>), nên chỉ thấy điểm vào và điểm ra.</p>}
           <MeasuredSnake key={`${appId}-${visit.start}`} units={units} framed={session} label={appName} onApp={onApp} maxRows={INLINE_ROWS} onMore={() => setFull(true)} />
           <p className="fl-note mf-legend">{legend}</p>
@@ -157,6 +165,7 @@ export default function FlowPanel({ log, appId, at, onLine, onRange, range = nul
       {full && (
         <FlowDialog title={title} onClose={() => setFull(false)}>
           <div className="mf-dialog-head">
+            {scopeTabs}
             <p className="fl-muted">{summary}</p>
             <div className="mf-actions">{visitTabs}</div>
           </div>
