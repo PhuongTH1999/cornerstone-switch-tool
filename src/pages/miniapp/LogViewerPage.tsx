@@ -97,7 +97,12 @@ function Viewer({ log }: { log: LoadedLog }) {
 
   const select = (e: LogEntry) => { const next = new URLSearchParams(params); next.set('line', String(e.index)); setParams(next, { replace: true }) }
   const shown = filtered.slice(0, limit)
-  const fields = useMemo(() => (selected ? entryFields(selected) : null), [selected])
+  // A Cornerstone request and its response sit side by side as two tabs of the same panel
+  const pair = selected ? pairOf(log, selected.index) : null
+  const [showPair, setShowPair] = useState(false)
+  useEffect(() => setShowPair(false), [selectedIndex])
+  const detail = showPair && pair?.target !== undefined ? entries[pair.target] : selected
+  const fields = useMemo(() => (detail ? entryFields(detail) : null), [detail])
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -160,11 +165,11 @@ function Viewer({ log }: { log: LoadedLog }) {
                     <button type="button" role="tab" aria-selected={view === 'fields'} className={view === 'fields' ? 'active' : ''} onClick={() => setView('fields')}>Đã tách trường</button>
                     <button type="button" role="tab" aria-selected={view === 'raw'} className={view === 'raw' ? 'active' : ''} onClick={() => setView('raw')}>Dòng gốc</button>
                   </div>
-                  <button type="button" className="btn btn-outline btn-sm" onClick={async () => { await copyText(view === 'raw' ? selected.raw : JSON.stringify(fields, null, 2)); setCopied(true); window.setTimeout(() => setCopied(false), 1500) }}>{copied ? 'Đã copy' : 'Copy'}</button>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={async () => { await copyText(view === 'raw' ? detail!.raw : JSON.stringify(fields, null, 2)); setCopied(true); window.setTimeout(() => setCopied(false), 1500) }}>{copied ? 'Đã copy' : 'Copy'}</button>
                 </div>
               </div>
-              <PairLink log={log} index={selected.index} onGo={i => select(entries[i])} />
-              {view === 'fields' ? <JsonTree key={selected.index} value={fields} /> : <pre className="fl-raw"><MaskedText text={selected.raw} /></pre>}
+              {pair && <PairTabs log={log} pair={pair} index={selected.index} showPair={showPair} onShow={setShowPair} onGo={i => select(entries[i])} />}
+              {view === 'fields' ? <JsonTree key={detail!.index} value={fields} /> : <pre className="fl-raw"><MaskedText text={detail!.raw} /></pre>}
             </>
           ) : (
             <p className="fl-empty">Chọn một dòng để xem chi tiết. Dùng phím ↑ ↓ để chuyển dòng.</p>
@@ -175,17 +180,45 @@ function Viewer({ log }: { log: LoadedLog }) {
   )
 }
 
-/** For a Cornerstone request line: jump to its response, and back. */
-function PairLink({ log, index, onGo }: { log: LoadedLog, index: number, onGo: (index: number) => void }) {
+interface Pair { isRequest: boolean, target?: number }
+
+/** For a Cornerstone request line: its response line, and back. */
+function pairOf(log: LoadedLog, index: number): Pair | null {
   const asRequest = log.cns.calls.find(c => c.requestEntry === index)
+  if (asRequest) return { isRequest: true, target: asRequest.responseEntry }
   const asResponse = log.cns.calls.find(c => c.responseEntry === index)
-  const target = asRequest?.responseEntry ?? asResponse?.requestEntry
-  if (target === undefined) return asRequest ? <p className="fl-muted fl-pair">Không có response (cornerstone::parsedData) cho request này trong log.</p> : null
-  const e = log.parsed.entries[target]
+  return asResponse ? { isRequest: false, target: asResponse.requestEntry } : null
+}
+
+/** Two tabs, Request and Response, so the response is one click away without leaving the line. */
+function PairTabs({ log, pair, index, showPair, onShow, onGo }: { log: LoadedLog, pair: Pair, index: number, showPair: boolean, onShow: (v: boolean) => void, onGo: (index: number) => void }) {
+  const entries = log.parsed.entries
+  const other = pair.target !== undefined ? entries[pair.target] : undefined
+  const gap = other ? `${pair.isRequest ? '+' : '−'}${Math.abs(other.time - entries[index].time)} ms` : ''
+  const req = { active: pair.isRequest !== showPair, entry: pair.isRequest ? entries[index] : other }
+  const res = { active: pair.isRequest === showPair, entry: pair.isRequest ? other : entries[index] }
+  const tab = (kind: 'req' | 'res', t: typeof req) => (
+    <button
+      type="button" role="tab" aria-selected={t.active}
+      className={`fl-pair-tab is-${kind}${t.active ? ' active' : ''}`}
+      disabled={!t.entry}
+      title={t.entry ? `Dòng ${t.entry.line.toLocaleString('vi-VN')} · ${t.entry.clock}` : 'Log không có dòng cornerstone::parsedData cho request này'}
+      onClick={() => onShow(!showPair)}
+    >
+      <span className="fl-pair-dot" />
+      <strong>{kind === 'req' ? 'Request' : 'Response'}</strong>
+      <span className="fl-pair-sub">{t.entry ? (t.entry.index === index ? 'dòng đang chọn' : gap) : 'không có trong log'}</span>
+    </button>
+  )
   return (
-    <p className="fl-pair">
-      <span className={`tag ${asRequest ? 'cns-res' : 'cns-req'}`}>{asRequest ? 'Response' : 'Request'}</span>{' '}
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => onGo(target)}>Tới dòng {e.line.toLocaleString('vi-VN')} ({e.clock}, {asRequest ? '+' : '−'}{Math.abs(e.time - log.parsed.entries[index].time)} ms)</button>
-    </p>
+    <div className="fl-pair">
+      <div className="fl-pair-tabs" role="tablist" aria-label="Request và response">
+        {tab('req', req)}
+        {tab('res', res)}
+      </div>
+      {showPair && other && (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onGo(other.index)}>Chọn dòng {other.line.toLocaleString('vi-VN')} trong danh sách</button>
+      )}
+    </div>
   )
 }
