@@ -58,6 +58,7 @@ export const MODULE_DEFS: ModuleDef[] = [
       { to: '/miniapp', label: 'Tổng quan', icon: 'home', end: true },
       { to: '/miniapp/debug', label: 'Debug log', icon: 'bolt' },
       { to: '/miniapp/feedback', label: 'Log feedback', icon: 'docs' },
+      { to: '/miniapp/scan', label: 'Quét log', icon: 'search' },
     ],
   },
 ]

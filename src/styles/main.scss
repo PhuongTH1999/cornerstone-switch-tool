@@ -72,9 +72,10 @@
   --radius-pill: 9999px;
 
   /* Height of the whole sticky header; sticky elements below it offset by this.
-     Inside a module the header has a second row of tabs (see .has-subnav). */
+     Module sections now sit in a left sidebar, so the header is one row everywhere;
+     --subnav-height stays at 0 for older calc()s that still subtract it. */
   --topbar-height: 60px;
-  --subnav-height: 44px;
+  --subnav-height: 0px;
   --navbar-height: var(--topbar-height);
 
   --ease-out: cubic-bezier(0.2, 0, 0, 1);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { displayName, useAuth } from '../context/AuthContext'
 import { LEVEL_LABEL, ROLE_LABEL } from '../lib/hubApi'
-import { STATUS_LABEL, findModuleDef, useHubModules, type HubModuleView } from '../modules/registry'
+import { STATUS_LABEL, useHubModules, type HubModuleView } from '../modules/registry'
 import '../styles/navbar.scss'
 import Icon, { type IconName } from './Icon'
 
@@ -112,7 +112,6 @@ export default function Navbar({ moduleId }: { moduleId?: string }) {
     ? <img className={className} src={user.picture} alt="" referrerPolicy="no-referrer" />
     : <div className={className}>{initial}</div>
   const navClass = ({ isActive }: { isActive: boolean }) => `navbar-item${isActive ? ' active' : ''}`
-  const tabs = moduleId ? findModuleDef(moduleId)?.tabs ?? [] : []
 
   return (
     <header className="app-header">
@@ -205,15 +204,6 @@ export default function Navbar({ moduleId }: { moduleId?: string }) {
       </div>
     </nav>
 
-    {tabs.length > 0 && (
-      <nav className="subnav" aria-label={`Mục của ${findModuleDef(moduleId!)?.name}`}>
-        {tabs.map(tab => (
-          <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `subnav-item${isActive ? ' active' : ''}`}>
-            <NavIcon name={tab.icon} /><span>{tab.label}</span>
-          </NavLink>
-        ))}
-      </nav>
-    )}
     </header>
   )
 }

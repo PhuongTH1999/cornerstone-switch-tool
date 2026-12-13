@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { useFeedbackLog, type LoadedLog } from '../../context/FeedbackLogContext'
-import { LogDropzone, LogFileBar, MaskedText } from '../../components/miniapp/LogImport'
+import { FILE_IMPORT, LogFileBar, MaskedText, NoLog } from '../../components/miniapp/LogImport'
 import JsonTree from '../../components/miniapp/JsonTree'
 import { fmt } from '../../lib/feedbackLog/analyze'
 import { cnsLineRole, cnsSelfLog, sdkSummary, type CnsCall, type CnsFlow, type CnsMountState, type CnsResult, type CnsSegmentKind } from '../../lib/feedbackLog/cornerstone'
@@ -17,16 +17,23 @@ const RESULT: Record<CnsResult, { label: string, cls: string }> = {
 
 export default function CnsLogPage() {
   const { log } = useFeedbackLog()
+  const { hash } = useLocation()
+  // "Mở log mẫu" in Quét log lands on the mount table (#mount-h)
+  useEffect(() => {
+    if (!log || !hash) return
+    const target = document.getElementById(hash.slice(1))
+    ;(target?.closest('section') ?? target)?.scrollIntoView({ block: 'start' })
+  }, [log, hash])
   return (
     <main className="page fl-page">
-      {!log && (
+      {!log && FILE_IMPORT && (
         <header className="page-header">
           <h1 className="page-title">Cornerstone trong log feedback</h1>
           <p className="page-lead">Service nào gắn Cornerstone, bao nhiêu refID và blockID, block tải mất bao lâu, lỗi ở đâu. Đọc từ file log người dùng gửi kèm góp ý.</p>
         </header>
       )}
       {log && <h1 className="sr-only">Cornerstone trong log feedback</h1>}
-      {log ? <><LogFileBar /><CnsReportView log={log} /></> : <LogDropzone />}
+      {log ? <><LogFileBar /><CnsReportView log={log} /></> : <NoLog />}
     </main>
   )
 }
@@ -122,27 +129,35 @@ const SEGMENT: Record<CnsSegmentKind, { label: string, cls: string }> = {
   unsplit: { label: 'Gắn block → nhận response (log không có mốc gửi)', cls: 'wf-unsplit' },
 }
 const STEPS = [1000, 2000, 5000, 10000, 30000]
+/** Rows shown before "Xem tất cả"; a list only a few rows longer shows whole */
+const WF_FIRST = 10
+const WF_SLACK = 3
 
 function Waterfall({ calls }: { calls: CnsCall[] }) {
-  const rows = [...calls].sort((a, b) => (a.totalMs ?? Infinity) - (b.totalMs ?? Infinity) || a.start - b.start)
-  const timed = rows.filter(c => c.totalMs !== undefined)
+  const [all, setAll] = useState(false)
+  // Only calls the log can time; the slowest first, since those are the ones worth reading
+  const timed = calls.filter(c => c.totalMs !== undefined && c.segments.length)
+    .sort((a, b) => b.totalMs! - a.totalMs! || a.start - b.start)
+  const hidden = calls.length - timed.length
+  if (!timed.length) return null
+  const folds = timed.length > WF_FIRST + WF_SLACK
+  const rows = all || !folds ? timed : timed.slice(0, WF_FIRST)
   // Scale fits most calls; the slowest ones get an overflow mark
   const sorted = timed.map(c => c.totalMs!).sort((a, b) => a - b)
   const p80 = sorted[Math.floor(sorted.length * 0.8)] ?? 0
   const scale = STEPS.find(s => s >= p80) ?? STEPS[STEPS.length - 1]
-  const w = (ms: number) => `${Math.min(ms / scale, 1) * 100}%`
+  const pct = (ms: number) => Math.min(ms / scale, 1) * 100
+  // A segment stops at the end of the scale, so a long one never runs past the track
+  const place = (offset: number, ms: number) => ({ left: `${pct(offset)}%`, width: `${pct(offset + ms) - pct(offset)}%` })
   const slow = timed.filter(c => c.totalMs! > 1000).length
-  const used = new Set(rows.flatMap(c => c.segments.map(g => g.kind)))
-  const title = timed.length
-    ? `${timed.length} lần gọi có thời gian${slow ? `, ${slow} lần vượt 1 giây` : ', đều dưới 1 giây'}`
-    : 'Chưa lần gọi nào có đủ mốc để đo thời gian'
+  const used = new Set(timed.flatMap(c => c.segments.map(g => g.kind)))
+  const title = `${timed.length} lần gọi có thời gian${slow ? `, ${slow} lần vượt 1 giây` : ', đều dưới 1 giây'}`
   return (
     <section className="panel" aria-labelledby="wf-h">
       <h2 id="wf-h" className="fl-h2">{title}</h2>
       <div className="fl-legend">
         {(Object.keys(SEGMENT) as CnsSegmentKind[]).filter(k => used.has(k)).map(k => <span key={k}><i className={SEGMENT[k].cls} />{SEGMENT[k].label}</span>)}
         <span><i className="wf-error" />Lỗi</span>
-        <span><i className="wf-unknown" />Không có log phản hồi</span>
       </div>
       <div className="fl-wf-axis"><span>Block · lúc</span><span className="fl-wf-scale">{[0, 0.25, 0.5, 0.75, 1].map(f => <span key={f}>{f ? fmt.ms(scale * f) : '0'}</span>)}</span><span className="num">Tổng</span></div>
       <ul className="fl-wf">
@@ -156,19 +171,23 @@ function Waterfall({ calls }: { calls: CnsCall[] }) {
                 <span className="fl-muted">{c.service} · {c.startClock.slice(0, 8)}</span>
               </span>
               <span className="fl-wf-track">
-                {total === undefined || !c.segments.length ? <span className="wf-unknown" style={{ left: 0, width: '100%' }} />
-                  : c.segments.map((g, i) => (
-                    <span key={i} title={`${SEGMENT[g.kind].label}: ${fmt.ms(g.ms)}`} className={err && (g.kind === 'network' || g.kind === 'unsplit') ? 'wf-error' : SEGMENT[g.kind].cls}
-                      style={{ left: w(g.offset), width: w(g.ms) }} />
-                  ))}
-                {total !== undefined && total > scale && <span className="wf-overflow" />}
+                {c.segments.map((g, i) => (
+                  <span key={i} title={`${SEGMENT[g.kind].label}: ${fmt.ms(g.ms)}`} className={err && (g.kind === 'network' || g.kind === 'unsplit') ? 'wf-error' : SEGMENT[g.kind].cls}
+                    style={place(g.offset, g.ms)} />
+                ))}
+                {total! > scale && <span className="wf-overflow" />}
               </span>
-              <span className={`num fl-wf-total${err ? ' is-danger' : total !== undefined && total > 1000 ? ' is-warning' : ''}`}>{total === undefined ? 'không rõ' : fmt.ms(total)}</span>
+              <span className={`num fl-wf-total${err ? ' is-danger' : total! > 1000 ? ' is-warning' : ''}`}>{fmt.ms(total!)}</span>
             </li>
           )
         })}
       </ul>
-      <p className="fl-note">Mốc gửi là dòng ký request (<code>MMS sign request</code>). Dòng <code>[Module: HTTP]</code> được ghi khi đã có response, nên là mốc nhận. Mốc xong là <code>cornerstone::parsedData</code> hoặc <code>View Success/Error Response</code>. Log không có trường thời lượng; thời gian ghép từ các mốc này. Thanh có vạch ở cuối là vượt thang {fmt.ms(scale)}.</p>
+      {folds && (
+        <button type="button" className="btn btn-outline btn-sm fl-wf-more" aria-expanded={all} onClick={() => setAll(a => !a)}>
+          {all ? 'Thu gọn' : `Xem tất cả ${timed.length} lần gọi (còn ${timed.length - WF_FIRST})`}
+        </button>
+      )}
+      <p className="fl-note">{hidden > 0 && <>Ẩn {hidden} lần gọi log không đủ mốc để đo. </>}Xếp chậm nhất lên đầu. Mốc gửi là dòng ký request (<code>MMS sign request</code>). Dòng <code>[Module: HTTP]</code> được ghi khi đã có response, nên là mốc nhận. Mốc xong là <code>cornerstone::parsedData</code> hoặc <code>View Success/Error Response</code>. Log không có trường thời lượng; thời gian ghép từ các mốc này. Thanh có vạch ở cuối là vượt thang {fmt.ms(scale)}.</p>
     </section>
   )
 }

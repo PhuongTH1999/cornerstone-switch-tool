@@ -7,10 +7,6 @@
   border-bottom: 1px solid var(--border);
 }
 
-.has-subnav {
-  --navbar-height: calc(var(--topbar-height) + var(--subnav-height));
-}
-
 .navbar {
   display: flex;
   align-items: center;
@@ -194,53 +190,113 @@ a.module-menu-item:hover {
   background: var(--bg-secondary);
 }
 
-/* Second row: tabs of the current module */
-.subnav {
+/* Inside a module: its sections in a left sidebar, next to the page */
+.app-body {
   display: flex;
-  gap: 2px;
-  height: var(--subnav-height);
-  padding: 0 calc(var(--space-6) - var(--space-3));
-  overflow-x: auto;
-  border-top: 1px solid var(--bg-secondary);
-  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
 }
 
-.subnav-item {
-  position: relative;
+.app-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.module-sidebar {
+  position: sticky;
+  top: var(--navbar-height);
+  z-index: 20;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-self: flex-start;
+  gap: 2px;
+  width: 216px;
+  height: calc(100vh - var(--navbar-height));
+  padding: var(--space-4) var(--space-3);
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  transition: width var(--t-med) var(--ease-out);
+}
+
+.module-sidebar.is-collapsed {
+  width: 64px;
+}
+
+.module-sidebar-item {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-3);
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 40px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
   color: var(--text-muted);
+  font: inherit;
   font-size: var(--text-base);
   font-weight: 500;
+  text-align: left;
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
+  overflow: hidden;
   transition: var(--transition);
 }
 
-.subnav-item:hover {
+.module-sidebar-item:hover {
+  background: var(--bg-secondary);
   color: var(--text);
 }
 
-.subnav-item.active {
+.module-sidebar-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.module-sidebar-item.active {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
   color: var(--text);
   font-weight: 600;
 }
 
-.subnav-item.active .navbar-icon {
+.module-sidebar-item.active .navbar-icon {
   color: var(--primary-text);
 }
 
-.subnav-item.active::after {
-  content: '';
+.module-sidebar-item .navbar-icon {
+  flex: none;
+}
+
+.is-collapsed .module-sidebar-label {
   position: absolute;
-  left: var(--space-3);
-  right: var(--space-3);
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: var(--primary);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.module-sidebar-toggle {
+  margin-top: auto;
+  font-size: var(--text-sm);
+}
+
+/* The chevron points down; turned it points left (fold) or right (unfold) */
+.module-sidebar-chevron {
+  transform: rotate(90deg);
+  transition: transform var(--t-med) var(--ease-out);
+}
+
+.is-collapsed .module-sidebar-chevron {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .module-sidebar,
+  .module-sidebar-chevron {
+    transition: none;
+  }
 }
 
 .navbar-title {
@@ -535,8 +591,38 @@ a.module-menu-item:hover {
     margin: 0 var(--space-1);
   }
 
-  .subnav {
-    padding: 0 var(--space-3);
+  /* Narrow screens: the sidebar becomes a scrolling row under the top bar */
+  .app-body {
+    flex-direction: column;
+  }
+
+  .module-sidebar,
+  .module-sidebar.is-collapsed {
+    flex-direction: row;
+    align-self: stretch;
+    width: auto;
+    height: auto;
+    padding: var(--space-2) var(--space-3);
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    scrollbar-width: none;
+  }
+
+  .module-sidebar-item {
+    width: auto;
+    flex: none;
+  }
+
+  .is-collapsed .module-sidebar-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip: auto;
+  }
+
+  .module-sidebar-toggle {
+    display: none;
   }
 
   .navbar-title {

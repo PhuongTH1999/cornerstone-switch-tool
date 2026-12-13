@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useFeedbackLog } from '../../context/FeedbackLogContext'
-import { ENVS, ENV_LABEL, MAX_PAGE_SIZE, type CliStatus, type FeedbackList, type WebadminEnv } from '../../lib/webadmin/feedbackProxy'
-import { WebadminError, addDays, fetchFeedback, fetchLog, fetchStatus, vnClock, vnDay, vnRange } from '../../lib/webadmin/client'
+import TeamPicker from './TeamPicker'
+import AppPicker, { type AppCatalog } from './AppPicker'
+import { ENVS, ENV_LABEL, MAX_PAGE_SIZE, SCAN_MAX_APPS, type CellTeam, type CliStatus, type FeedbackList, type WebadminEnv } from '../../lib/webadmin/feedbackProxy'
+import { WebadminError, addDays, fetchApps, fetchFeedback, fetchLog, fetchStatus, fetchTeams, saveTeams, savedTeams, vnClock, vnDay, vnRange, type ListLink } from '../../lib/webadmin/client'
 
 const PAGE_SIZE = 50
 const SOURCES = ['feedback', 'navigation', 'background', 'screenshot', 'change_phone', 'fund', 'non-token', 'email_payment_sdk']
@@ -13,12 +15,12 @@ const PRESETS = [
 ] as const
 type Preset = typeof PRESETS[number]['id']
 
-interface Filters { env: WebadminEnv | null, preset: Preset, fromDay: string, toDay: string, appId: string, source: string, search: string }
+interface Filters { env: WebadminEnv | null, teams: string[], kind: string, preset: Preset, fromDay: string, toDay: string, apps: string[], source: string, search: string }
 
 type StatusState = { kind: 'checking' } | { kind: 'web' } | { kind: 'error', message: string } | { kind: 'ok', status: CliStatus }
 
 // Kept for the whole visit (memory only), so closing a log brings back the same list.
-const memory: { filters: Filters | null, list: FeedbackList | null, listEnv: WebadminEnv | null, opened: Set<string> } = { filters: null, list: null, listEnv: null, opened: new Set() }
+const memory: { filters: Filters | null, list: (FeedbackList & { partial?: boolean }) | null, listEnv: WebadminEnv | null, opened: Set<string> } = { filters: null, list: null, listEnv: null, opened: new Set() }
 
 function rangeOf(f: Filters, today: string): { from: number, to: number } {
   if (f.preset === 'today') return vnRange(today, today)
@@ -32,21 +34,27 @@ const rangeLabel = (f: Filters) =>
     : f.fromDay === f.toDay ? `ngày ${f.fromDay.split('-').reverse().join('/')}` : `${f.fromDay.split('-').reverse().join('/')} – ${f.toDay.split('-').reverse().join('/')}`
 
 /** Lists feedback straight from Webadmin through the local CLI proxy and opens a row's log in the analysis tabs. */
-export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseFile: () => void, onAvailability?: (available: boolean) => void }) {
+export default function WebadminFeedback({ onUseFile, onAvailability, link }: { onUseFile?: () => void, onAvailability?: (available: boolean) => void, link?: ListLink | null }) {
   const { loadText } = useFeedbackLog()
   const today = vnDay(Date.now())
   const [status, setStatus] = useState<StatusState>({ kind: 'checking' })
-  const [filters, setFilters] = useState<Filters>(() => memory.filters ?? { env: null, preset: 'today', fromDay: today, toDay: today, appId: '', source: '', search: '' })
-  const [list, setList] = useState<FeedbackList | null>(memory.list)
+  // A link from the Miniapp home (an error group, a mini app) sets the filters and loads them
+  const [filters, setFilters] = useState<Filters>(() => {
+    const base = memory.filters ?? { env: null, teams: savedTeams() ?? [], kind: '', preset: 'today', fromDay: today, toDay: today, apps: [], source: '', search: '' }
+    return link ? { ...base, env: link.env, teams: link.teams ?? [], kind: link.kind ?? '', preset: link.range, fromDay: link.fromDay ?? base.fromDay, toDay: link.toDay ?? base.toDay, apps: link.apps ?? [], source: link.source ?? '', search: link.search ?? '' } : base
+  })
+  const [list, setList] = useState<(FeedbackList & { partial?: boolean }) | null>(memory.list)
+  const [teams, setTeams] = useState<CellTeam[] | null>(null)
+  const [catalog, setCatalog] = useState<AppCatalog | null>(null)
   const [listEnv, setListEnv] = useState<WebadminEnv | null>(memory.listEnv)
   const [page, setPage] = useState(memory.list?.page ?? 1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [rowState, setRowState] = useState<Record<string, { loading?: boolean, error?: string }>>({})
   const [needLogin, setNeedLogin] = useState(false)
-  const autoLoaded = useRef(memory.list !== null)
+  const autoLoaded = useRef(memory.list !== null && !link)
 
-  useEffect(() => { memory.filters = filters }, [filters])
+  useEffect(() => { memory.filters = filters; saveTeams(filters.teams) }, [filters])
 
   const check = useCallback(async () => {
     setStatus({ kind: 'checking' })
@@ -57,6 +65,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
       setNeedLogin(!s.loggedIn && !s.expired)
       onAvailability?.(s.installed)
       setFilters(f => (f.env ? f : { ...f, env: s.env ?? 'production' }))
+      if (s.installed) fetchTeams().then(setTeams, () => setTeams([]))
     } catch (err) {
       setStatus({ kind: 'error', message: err instanceof Error ? err.message : 'Không kiểm tra được Webadmin CLI.' })
       onAvailability?.(false)
@@ -72,7 +81,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
     setBusy(true)
     setError('')
     try {
-      const result = await fetchFeedback({ env: f.env, from, to, page: pageNo, limit: PAGE_SIZE, appId: f.appId, source: f.source, search: f.search })
+      const result = await fetchFeedback({ env: f.env, from, to, page: pageNo, limit: PAGE_SIZE, apps: f.apps ?? [], source: f.source, search: f.search, teams: f.teams, kind: f.kind })
       setList(result); setListEnv(result.env); setPage(result.page || pageNo)
       memory.list = result; memory.listEnv = result.env
       setNeedLogin(false)
@@ -84,6 +93,14 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
       setBusy(false)
     }
   }, [today, check])
+
+  // Every mini app with its team, for the Mini app picker (once the CLI works; cached on the proxy)
+  useEffect(() => {
+    if (status.kind !== 'ok' || !filters.env) return
+    let cancelled = false
+    fetchApps(filters.env).then(c => { if (!cancelled) setCatalog(c) }, () => { if (!cancelled) setCatalog({ teams: [], apps: [] }) })
+    return () => { cancelled = true }
+  }, [status.kind, filters.env])
 
   // First visit with a working CLI: show today's feedback without a click.
   useEffect(() => {
@@ -99,7 +116,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
       const res = await fetchLog(listEnv, autoId)
       memory.opened.add(autoId)
       setRowState(s => ({ ...s, [autoId]: {} }))
-      await loadText(res.text, res.fileName, `Webadmin · ${ENV_LABEL[res.env]} · #${autoId}`)
+      await loadText(res.text, res.fileName, `Webadmin · ${ENV_LABEL[res.env]} · #${autoId}`, res.detail)
       window.scrollTo({ top: 0 })
     } catch (err) {
       if (err instanceof WebadminError && err.code === 'not_logged_in') setNeedLogin(true)
@@ -114,7 +131,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
 
   if (status.kind === 'checking') return <div className="panel wa-bar" role="status">Đang kiểm tra Webadmin CLI trên máy bạn…</div>
   if (status.kind === 'web') return <StateCard tone="muted" title="Đang mở bản web" onUseFile={onUseFile}>
-    <p>Lấy từ Webadmin chỉ chạy khi bạn mở App Hub trên máy mình (<code>yarn dev</code>), vì lệnh <code>webadmin</code> dùng phiên đăng nhập SSO của riêng bạn. Trên bản web, hãy nạp file log.</p>
+    <p>Lấy từ Webadmin chỉ chạy khi bạn mở App Hub trên máy mình (<code>yarn dev</code>), vì lệnh <code>webadmin</code> dùng phiên đăng nhập SSO của riêng bạn.{onUseFile ? ' Trên bản web, hãy nạp file log.' : ''}</p>
   </StateCard>
   if (status.kind === 'error') return <StateCard tone="warning" title="Không kiểm tra được Webadmin CLI" onRetry={check} onUseFile={onUseFile}><p>{status.message}</p></StateCard>
   if (!status.status.installed) return <StateCard tone="warning" title="Chưa cài Webadmin CLI" onRetry={check} onUseFile={onUseFile}>
@@ -123,24 +140,17 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
     <p><a href="https://adminapp.momocdn.net/cli" target="_blank" rel="noreferrer">Hướng dẫn cài (trang Webadmin CLI)</a></p>
   </StateCard>
 
-  const s = status.status
   const env = filters.env ?? 'production'
   const totalPages = list ? Math.max(1, Math.ceil(list.total / PAGE_SIZE)) : 1
 
   return (
     <div className="fl-stack">
-      <section className="panel wa-bar" aria-label="Trạng thái Webadmin CLI">
-        <span className={`wa-dot ${needLogin ? 'is-warn' : 'is-ok'}`} aria-hidden="true" />
-        <strong>{needLogin ? 'Chưa đăng nhập Webadmin' : 'Đã kết nối Webadmin CLI'}</strong>
-        {s.user && <span>Tài khoản <strong>{s.user}</strong></span>}
-        <span className="fl-muted">Gọi qua lệnh <code>webadmin</code> trên máy bạn, bằng quyền của chính bạn</span>
-        <button type="button" className="btn btn-outline btn-sm wa-bar-end" onClick={check}>Kiểm tra lại</button>
-      </section>
-
+      {/* Nothing to say while connected; only a missing or expired login needs the user */}
       {needLogin && (
         <div className="notice notice-warning wa-login" role="alert">
-          <p><strong>Cần đăng nhập.</strong> Chạy lệnh dưới trong terminal; trình duyệt sẽ mở trang SSO MoMo. Xong thì bấm Kiểm tra lại.</p>
+          <p><strong>Cần đăng nhập Webadmin.</strong> Chạy lệnh dưới trong terminal; trình duyệt sẽ mở trang SSO MoMo. Xong thì bấm Kiểm tra lại.</p>
           <pre className="wa-cmd">webadmin login</pre>
+          <button type="button" className="btn btn-outline btn-sm" onClick={check}>Kiểm tra lại</button>
         </div>
       )}
 
@@ -151,6 +161,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
             {ENVS.map(v => <option key={v} value={v}>{ENV_LABEL[v]}</option>)}
           </select>
         </div>
+        <TeamPicker label="Cell team" teams={teams} value={filters.teams} onChange={teams => setFilters(f => ({ ...f, teams }))} />
         <div className="wa-field">
           <label htmlFor="wa-range">Thời gian</label>
           <select id="wa-range" value={filters.preset} onChange={e => setFilters(f => ({ ...f, preset: e.target.value as Preset }))}>
@@ -169,9 +180,14 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
             </div>
           </>
         )}
+        <AppPicker catalog={catalog} value={filters.apps ?? []} onChange={apps => setFilters(f => ({ ...f, apps }))} max={SCAN_MAX_APPS} emptyMeansAll />
         <div className="wa-field">
-          <label htmlFor="wa-app">Mini app (appId)</label>
-          <input id="wa-app" type="text" value={filters.appId} placeholder="vd: vn.momo.paylaterverse" spellCheck={false} onChange={e => setFilters(f => ({ ...f, appId: e.target.value }))} />
+          <label htmlFor="wa-kind">Loại</label>
+          <select id="wa-kind" value={filters.kind} onChange={e => setFilters(f => ({ ...f, kind: e.target.value }))}>
+            <option value="">Tất cả</option>
+            <option value="user">Người dùng viết</option>
+            <option value="auto">Lỗi tự gửi</option>
+          </select>
         </div>
         <div className="wa-field">
           <label htmlFor="wa-src">Nguồn</label>
@@ -185,7 +201,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
           <input id="wa-q" type="search" value={filters.search} placeholder="vd: hoàn tiền, cashback_home" onChange={e => setFilters(f => ({ ...f, search: e.target.value }))} />
         </div>
         <button type="submit" className="btn btn-primary wa-submit" disabled={busy}>{busy ? 'Đang lấy…' : 'Lấy feedback'}</button>
-        <p className="fl-muted wa-hint">Đổi môi trường ở đây cũng đổi cho lệnh <code>webadmin</code> trong terminal của bạn. Theo tài liệu CLI, Staging và Production đọc chung kho feedback; UAT là kho riêng.</p>
+        <p className="fl-muted wa-hint">Đổi môi trường ở đây cũng đổi cho lệnh <code>webadmin</code> trong terminal của bạn. Theo tài liệu CLI, Staging và Production đọc chung kho feedback; UAT là kho riêng.{onUseFile && <> Có sẵn file log? <button type="button" className="wa-link" onClick={onUseFile}>Nạp file .yml</button></>}</p>
       </form>
 
       {error && <p className="notice notice-danger" role="alert">{error}</p>}
@@ -196,15 +212,15 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
             <h2 id="wa-list-h" className="fl-h2">{list.total.toLocaleString('vi-VN')} feedback {rangeLabel(filters)}{listEnv ? ` · ${ENV_LABEL[listEnv]}` : ''}</h2>
             <span className="fl-muted">Bấm Mở log để phân tích ở Tổng quan / Xem log / Cornerstone như khi nạp file.</span>
           </div>
+          {list.partial && <p className="fl-muted">Khoảng này có hơn 10.000 feedback: danh sách lọc theo team hoặc loại chỉ xét 10.000 feedback mới nhất.</p>}
           {list.rows.length === 0 ? <p className="fl-empty">Không có feedback nào khớp bộ lọc.</p> : (
             <div className="wa-table-wrap">
               <table className="wa-table">
                 <thead>
                   <tr>
-                    <th scope="col" style={{ width: '9%' }}>autoId</th>
                     <th scope="col" style={{ width: '8%' }}>Giờ</th>
-                    <th scope="col" style={{ width: '20%' }}>Mini app · feature</th>
-                    <th scope="col" style={{ width: '37%' }}>Người dùng viết</th>
+                    <th scope="col" style={{ width: '22%' }}>Mini app · feature</th>
+                    <th scope="col" style={{ width: '44%' }}>Người dùng viết</th>
                     <th scope="col" style={{ width: '11%' }}>Thiết bị · App</th>
                     <th scope="col" style={{ width: '15%' }}>Log</th>
                   </tr>
@@ -214,8 +230,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
                     const st = rowState[r.autoId] ?? {}
                     return (
                       <tr key={r.autoId}>
-                        <td><code>{r.autoId}</code></td>
-                        <td className="wa-num">{vnClock(r.time, today)}</td>
+                        <td className="wa-num" title={`autoId ${r.autoId}`}>{vnClock(r.time, today)}</td>
                         <td><div className="wa-strong">{r.miniAppId || '—'}</div>{r.featureCode && <code className="fl-muted">{r.featureCode}</code>}</td>
                         <td><div className="wa-text">{r.text || <span className="fl-muted">(không có nội dung)</span>}</div>{r.source && <div className="fl-muted">nguồn: {r.source}</div>}</td>
                         <td><div>{r.deviceOs === 'IOS' ? 'iOS' : r.deviceOs === 'ANDROID' ? 'Android' : r.deviceOs || '—'}</div><div className="fl-muted">{r.appCode}</div></td>
@@ -251,14 +266,14 @@ export default function WebadminFeedback({ onUseFile, onAvailability }: { onUseF
   )
 }
 
-function StateCard({ tone, title, children, onRetry, onUseFile }: { tone: 'warning' | 'muted', title: string, children: ReactNode, onRetry?: () => void, onUseFile: () => void }) {
+function StateCard({ tone, title, children, onRetry, onUseFile }: { tone: 'warning' | 'muted', title: string, children: ReactNode, onRetry?: () => void, onUseFile?: () => void }) {
   return (
     <section className="panel wa-state" aria-label={title}>
       <h2 className="wa-state-title"><span className={`wa-dot ${tone === 'warning' ? 'is-warn' : 'is-muted'}`} aria-hidden="true" />{title}</h2>
       {children}
       <div className="wa-state-actions">
         {onRetry && <button type="button" className="btn btn-outline" onClick={onRetry}>Kiểm tra lại</button>}
-        <button type="button" className="btn btn-outline" onClick={onUseFile}>Chuyển sang Nạp file log</button>
+        {onUseFile && <button type="button" className="btn btn-outline" onClick={onUseFile}>Chuyển sang Nạp file log</button>}
       </div>
     </section>
   )

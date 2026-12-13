@@ -18,6 +18,7 @@ import LogViewerPage from './pages/miniapp/LogViewerPage'
 import CnsLogPage from './pages/miniapp/CnsLogPage'
 import DebugPage from './pages/miniapp/DebugPage'
 import MiniappHomePage from './pages/miniapp/MiniappHomePage'
+import ScanPage from './pages/miniapp/ScanPage'
 
 /** Old Cornerstone URLs (/docs?doc=…, /tools, /dev-tools) keep working: same page, query and hash under /cornerstone. */
 function RedirectKeepQuery({ to }: { to: string }) {
@@ -61,6 +62,7 @@ function AppContent() {
         <Route element={<FeedbackLogProvider />}>
           <Route index element={<MiniappHomePage />} />
           <Route path="feedback" element={<FeedbackLogPage />} />
+          <Route path="scan" element={<ScanPage />} />
           <Route path="feedback/log" element={<LogViewerPage />} />
           <Route path="feedback/cornerstone" element={<CnsLogPage />} />
           <Route path="debug" element={<DebugPage />} />

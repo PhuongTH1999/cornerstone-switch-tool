@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import WebadminFeedback from '../../components/miniapp/WebadminFeedback'
-import { isLocalHost } from '../../lib/webadmin/feedbackProxy'
-import { Link, useNavigate } from 'react-router-dom'
+import { isLocalHost, parseEnv } from '../../lib/webadmin/feedbackProxy'
+import { readListLink, type ListLink } from '../../lib/webadmin/client'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import FlowPanel from '../../components/miniapp/FlowPanel'
+import FeedbackShots from '../../components/miniapp/FeedbackShots'
 import { useFeedbackLog, type LoadedLog } from '../../context/FeedbackLogContext'
-import { LogDropzone, LogFileBar } from '../../components/miniapp/LogImport'
+import { FILE_IMPORT, LogDropzone, LogFileBar } from '../../components/miniapp/LogImport'
 import { appLabel, fmt, shortAppId, type Issue, type JourneyStop } from '../../lib/feedbackLog/analyze'
 import Icon from '../../components/Icon'
 import '../../styles/miniapp.scss'
@@ -21,17 +23,20 @@ const SEVERITY: Record<Issue['severity'], { label: string, cls: string }> = {
 export const logLink = (entryIndex: number) => `/miniapp/feedback/log?line=${entryIndex}`
 
 export default function FeedbackLogPage() {
-  const { log } = useFeedbackLog()
+  const { log, clear } = useFeedbackLog()
+  const [params, setParams] = useSearchParams()
+  // A link from the Miniapp home (?env=&range=&search=…) opens the Webadmin list with that filter
+  const [link] = useState<ListLink | null>(() => readListLink(params, parseEnv))
+  useEffect(() => {
+    if (!link) return
+    if (log) clear()
+    setParams({}, { replace: true })
+  }, [link]) // once, on arrival
   return (
     <main className="page fl-page">
-      {!log && (
-        <header className="page-header">
-          <h1 className="page-title">Log feedback</h1>
-          <p className="page-lead">Lấy feedback thẳng từ Webadmin hoặc nạp file log người dùng gửi kèm góp ý, để xem họ viết gì, đã đi qua những màn hình nào, lỗi gì xảy ra và mini app nào liên quan.</p>
-        </header>
-      )}
-      {log && <h1 className="sr-only">Log feedback</h1>}
-      {log ? <><LogFileBar /><Overview log={log} /></> : <SourcePicker />}
+      {/* The tab above already names the page, so the title is for screen readers only */}
+      <h1 className="sr-only">Log feedback</h1>
+      {log ? <><LogFileBar /><Overview log={log} /></> : <SourcePicker link={link} />}
     </main>
   )
 }
@@ -40,25 +45,27 @@ type Source = 'webadmin' | 'file'
 const SOURCE_KEY = 'miniapp.feedbackSource'
 
 /** Where the log comes from: Webadmin (local CLI) or a dropped file. The choice is remembered on this browser. */
-function SourcePicker() {
+function SourcePicker({ link }: { link: ListLink | null }) {
   const [source, setSourceState] = useState<Source>(() => {
+    if (link) return 'webadmin'
     const saved = localStorage.getItem(SOURCE_KEY)
     if (saved === 'webadmin' || saved === 'file') return saved
     // Webadmin needs the CLI on this machine, so only a local App Hub starts there
     return isLocalHost(window.location.host) ? 'webadmin' : 'file'
   })
   const setSource = (s: Source) => { setSourceState(s); localStorage.setItem(SOURCE_KEY, s) }
+  // No source tabs: Webadmin leads, a small link opens the file drop and another link comes back.
+  // The way back only shows on a local App Hub, the one place the CLI can run.
+  if (!FILE_IMPORT) return <WebadminFeedback link={link} />
+  if (source === 'webadmin') return <WebadminFeedback link={link} onUseFile={() => setSource('file')} />
   return (
     <div className="fl-stack">
-      <div className="wa-sources" role="tablist" aria-label="Nguồn log feedback">
-        <button type="button" role="tab" aria-selected={source === 'webadmin'} className={`wa-source${source === 'webadmin' ? ' active' : ''}`} onClick={() => setSource('webadmin')}>
-          <Icon name="history" size={20} />Lấy từ Webadmin
+      {isLocalHost(window.location.host) && (
+        <button type="button" className="btn btn-outline btn-sm fl-filebar-back wa-back" onClick={() => setSource('webadmin')}>
+          <Icon name="arrow" size={16} />Lấy từ Webadmin
         </button>
-        <button type="button" role="tab" aria-selected={source === 'file'} className={`wa-source${source === 'file' ? ' active' : ''}`} onClick={() => setSource('file')}>
-          <Icon name="docs" size={20} />Nạp file log (.yml)
-        </button>
-      </div>
-      {source === 'webadmin' ? <WebadminFeedback onUseFile={() => setSource('file')} /> : <LogDropzone />}
+      )}
+      <LogDropzone />
     </div>
   )
 }
@@ -69,16 +76,29 @@ function Overview({ log }: { log: LoadedLog }) {
   const noisePct = o.lineCount ? Math.round((o.noiseCount / o.lineCount) * 100) : 0
   const fb = o.feedback
   const fbApp = fb?.miniAppId ? appLabel(names, fb.miniAppId) : ''
+  // Opened from Webadmin and the log has no report line (cut before the feedback was sent, or sent from a
+  // screen that does not log it): what the user wrote still comes from Webadmin itself
+  const wa = !fb ? log.detail : undefined
+  const sentClock = wa?.time ? new Date(wa.time).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }) : ''
+  const cutBefore = wa?.time ? Date.parse(wa.time) > o.endTime : false
 
   return (
     <div className="fl-stack">
-      <section className="panel fl-feedback" aria-labelledby="fb-h">
+      <section className={`panel fl-feedback${log.origin ? ' has-shots' : ''}`} aria-labelledby="fb-h">
         <div>
           <h2 id="fb-h" className="fl-h2">Người dùng viết</h2>
           {fb ? (
             <>
               <p className="fl-quote">{fb.text ? `"${fb.text}"` : 'Người dùng không viết nội dung.'}</p>
               <p className="fl-source">Lấy từ dòng <Link to={logLink(fb.entryIndex)}><code>MiniAppErrorContext › report error › issueDesc</code></Link></p>
+            </>
+          ) : wa ? (
+            <>
+              <p className="fl-quote">{wa.text ? `"${wa.text}"` : 'Người dùng không viết nội dung.'}</p>
+              <p className="fl-source">
+                Lấy từ Webadmin. Log không có dòng <code>MiniAppErrorContext report error</code>
+                {cutBefore ? `: file log dừng lúc ${o.endClock.slice(0, 8)}, góp ý gửi lúc ${sentClock}.` : '.'}
+              </p>
             </>
           ) : (
             <p className="notice">Không thấy dòng <code>MiniAppErrorContext report error</code> trong log, nên không biết người dùng viết gì. Có thể file bị cắt trước lúc gửi góp ý.</p>
@@ -92,6 +112,16 @@ function Overview({ log }: { log: LoadedLog }) {
             <div><dt>Loại (issueType)</dt><dd>{fb.issueType || '—'} <code>{fb.typeLevel3}</code></dd></div>
           </dl>
         )}
+        {wa && (
+          <dl className="fl-facts">
+            <div><dt>Gửi từ màn hình</dt><dd>{wa.screenId || '—'} <code>{wa.featureCode}</code></dd></div>
+            <div><dt>Mini app</dt><dd>{wa.miniAppId ? <>{appLabel(names, wa.miniAppId)} <code>{shortAppId(wa.miniAppId)}</code></> : '—'}</dd></div>
+            <div><dt>Nhãn người dùng chọn</dt><dd>{wa.label || '—'}</dd></div>
+            <div><dt>Nguồn</dt><dd><code>{wa.source || '—'}</code>{sentClock && ` · gửi lúc ${sentClock}`}</dd></div>
+          </dl>
+        )}
+        {/* Opened from Webadmin: the screenshots the user attached sit next to what they wrote */}
+        {log.origin && <FeedbackShots images={log.images ?? []} />}
       </section>
 
       <section className="panel fl-device" aria-label="Thông tin máy và log">
@@ -184,10 +214,18 @@ function Overview({ log }: { log: LoadedLog }) {
   )
 }
 
-/** Every screen of the session as a flow; a line or an app opens in Xem log. */
+/** Every screen of the session as a flow (only here, not in Xem log); a line, an app or a screen's lines open in Xem log. */
 function SessionFlow({ log }: { log: LoadedLog }) {
   const navigate = useNavigate()
-  return <FlowPanel log={log} appId="" onLine={i => navigate(logLink(i))} onApp={(a, at) => navigate(`/miniapp/feedback/log?app=${encodeURIComponent(a)}&at=${at}`)} />
+  return (
+    <FlowPanel
+      log={log}
+      appId=""
+      onLine={i => navigate(logLink(i))}
+      onApp={(a, at) => navigate(`/miniapp/feedback/log?app=${encodeURIComponent(a)}&at=${at}`)}
+      onRange={r => { if (r) navigate(`/miniapp/feedback/log?${new URLSearchParams({ from: String(r.start), to: String(r.end), screen: r.label })}`) }}
+    />
+  )
 }
 
 /** Stops listed under the bar before "Xem tất cả" */

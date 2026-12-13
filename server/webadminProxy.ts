@@ -4,12 +4,21 @@
 // Validation, trimming and safety rules live in src/lib/webadmin/feedbackProxy.ts.
 // Nothing is logged or stored; logs pass through memory only.
 import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import {
-  MAX_LOG_BYTES, WEBADMIN_PROXY_PATH, checkLocalRequest, extractCliJson, logFileName, parseListQuery, parseLogQuery,
-  parseStatus, pickLogUrl, projectDetail, projectList, type CliStatus, type ProxyError, type WebadminEnv,
+  ALL_APPS_TEAM, MAX_LOG_BYTES, STATS_MAX_PAGES, STATS_PAGE_SIZE, WEBADMIN_PROXY_PATH, appKey, checkLocalRequest, extractCliJson,
+  SCAN_MAX_LOGS_PER_APP, logFileName, parseEnv, parseListQuery, parseLogQuery, parseRange, parseScanList, parseStatus, scanAppIds, parseTeamList, parseTeams, pickLogUrl, projectConfigTeams,
+  projectAllApps, projectDetail, projectList, projectTeamApps, statsArgs, teamAppsArgs, type AppEntry, type CellTeam, type CliStatus, type FeedbackRow, type ProxyError, type WebadminEnv,
 } from '../src/lib/webadmin/feedbackProxy'
+import { isAutoError, summarize } from '../src/lib/webadmin/feedbackStats'
+import { parseLog } from '../src/lib/feedbackLog/parse'
+import { analyzeLog } from '../src/lib/feedbackLog/analyze'
+import { analyzeCornerstone } from '../src/lib/feedbackLog/cornerstone'
+import { multiRefGroups, type ScanLogResult } from '../src/lib/feedbackLog/refScan'
 
 const BIN = 'webadmin'
 const CLI_TIMEOUT_MS = 45_000
@@ -69,6 +78,77 @@ async function runInEnv(env: WebadminEnv, args: string[]): Promise<unknown> {
   })
 }
 
+// A team's mini apps change rarely: read them once per 10 minutes per env.
+const TEAM_APPS_TTL_MS = 10 * 60_000
+const teamAppsCache = new Map<string, { apps: Set<string>, at: number }>()
+
+async function teamApps(env: WebadminEnv, team: string): Promise<Set<string>> {
+  const key = `${env}|${team}`
+  const hit = teamAppsCache.get(key)
+  if (hit && Date.now() - hit.at < TEAM_APPS_TTL_MS) return hit.apps
+  const apps = new Set(projectTeamApps(await runInEnv(env, teamAppsArgs(team))).map(appKey))
+  teamAppsCache.set(key, { apps, at: Date.now() })
+  return apps
+}
+
+// Rows read for counting stay in memory for 2 minutes, so switching team or opening the filtered list
+// does not read the same range again. Memory only, on this machine; "Làm mới" (fresh=1) skips it.
+const ROWS_TTL_MS = 2 * 60_000
+const rowsCache = new Map<string, { value: { rows: FeedbackRow[], total: number, complete: boolean }, at: number }>()
+
+/** Every row of a range (with the given filters), up to STATS_PAGE_SIZE × STATS_MAX_PAGES. */
+async function readAll(env: WebadminEnv, from: number, to: number, filterArgs: string[] = [], fresh = false): Promise<{ rows: FeedbackRow[], total: number, complete: boolean }> {
+  const key = [env, from, to, ...filterArgs].join('|')
+  const hit = rowsCache.get(key)
+  if (hit && !fresh && Date.now() - hit.at < ROWS_TTL_MS) return hit.value
+  for (const [k, v] of rowsCache) if (Date.now() - v.at >= ROWS_TTL_MS) rowsCache.delete(k)
+  const value = await readAllFresh(env, from, to, filterArgs)
+  rowsCache.set(key, { value, at: Date.now() })
+  return value
+}
+
+async function readAllFresh(env: WebadminEnv, from: number, to: number, filterArgs: string[]): Promise<{ rows: FeedbackRow[], total: number, complete: boolean }> {
+  const rows: FeedbackRow[] = []
+  let total = 0
+  for (let page = 1; page <= STATS_MAX_PAGES; page++) {
+    const list = projectList(await runInEnv(env, [...statsArgs(from, to, page), ...filterArgs]))
+    total = list.total
+    rows.push(...list.rows)
+    if (list.rows.length < STATS_PAGE_SIZE || rows.length >= total) break
+  }
+  return { rows, total, complete: rows.length >= total }
+}
+
+const inTeam = (apps: Set<string>) => (row: FeedbackRow) => apps.has(appKey(row.miniAppId))
+
+/** Mini apps of several teams together; null = no team chosen (every mini app) */
+async function appsOfTeams(env: WebadminEnv, teams: string[]): Promise<Set<string> | null> {
+  if (!teams.length) return null
+  const all = new Set<string>()
+  for (const team of teams) for (const app of await teamApps(env, team)) all.add(app)
+  return all
+}
+
+// Every mini app (the MoMo Super App team holds them all, each with its own cellTeam): once per 10 minutes per env
+const allAppsCache = new Map<WebadminEnv, { apps: AppEntry[], at: number }>()
+async function allApps(env: WebadminEnv): Promise<AppEntry[]> {
+  const hit = allAppsCache.get(env)
+  if (hit && Date.now() - hit.at < TEAM_APPS_TTL_MS) return hit.apps
+  const apps = projectAllApps(await runInEnv(env, teamAppsArgs(ALL_APPS_TEAM)))
+  allAppsCache.set(env, { apps, at: Date.now() })
+  return apps
+}
+
+/** The user's teams with icons, as the CLI saved them at login; the `webadmin team` table when that file can't be read. */
+async function readTeams(): Promise<CellTeam[] | null> {
+  try {
+    const teams = projectConfigTeams(JSON.parse(await readFile(join(homedir(), '.webadmin', 'config.json'), 'utf8')))
+    if (teams.length) return teams
+  } catch { /* no file yet, or unreadable: ask the CLI */ }
+  const run = await serial(() => runCli(['team']))
+  return run.missing ? null : parseTeams(run.stdout)
+}
+
 async function fetchLog(url: string): Promise<string> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), LOG_TIMEOUT_MS)
@@ -119,8 +199,55 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     if (route === '/feedback') {
       const q = parseListQuery(url.searchParams)
       if (!q.ok) return sendError(response, q)
-      const json = await runInEnv(q.env, q.args)
-      return send(response, 200, { success: true, env: q.env, ...projectList(json) })
+      if (!q.teams.length && !q.kind && !q.apps.length) return send(response, 200, { success: true, env: q.env, ...projectList(await runInEnv(q.env, q.args)) })
+      // The CLI filters one appId at a time and has no "written by a person": read the matching rows, filter and page here.
+      // A few apps: ask the CLI for each (both id spellings), so a long range stays whole; more: one read of the range
+      const apps = await appsOfTeams(q.env, q.teams)
+      const picked = q.apps.length ? new Set(q.apps) : null
+      let all: { rows: FeedbackRow[], complete: boolean }
+      if (picked && picked.size <= 3) {
+        const merged = new Map<string, FeedbackRow>()
+        let complete = true
+        for (const key of picked) for (const id of scanAppIds(key)) {
+          const one = await readAll(q.env, q.from, q.to, [...q.filterArgs, `--appId=${id}`])
+          complete &&= one.complete
+          for (const row of one.rows) merged.set(row.autoId, row)
+        }
+        all = { rows: [...merged.values()].sort((a, b) => b.time.localeCompare(a.time)), complete }
+      } else {
+        all = await readAll(q.env, q.from, q.to, q.filterArgs)
+      }
+      const rows = all.rows.filter(row => (!apps || inTeam(apps)(row)) && (!picked || picked.has(appKey(row.miniAppId))) && (!q.kind || (q.kind === 'auto') === isAutoError(row)))
+      const start = (q.page - 1) * q.limit
+      return send(response, 200, { success: true, env: q.env, total: rows.length, page: q.page, pageSize: q.limit, rows: rows.slice(start, start + q.limit), partial: !all.complete })
+    }
+    if (route === '/teams') {
+      const all = await readTeams()
+      if (!all) return sendError(response, MISSING)
+      const teams = all.filter(t => t.key !== ALL_APPS_TEAM)
+      return send(response, 200, { success: true, teams })
+    }
+    if (route === '/stats') {
+      // Counts on this machine; only totals go to the browser, never the feedback rows.
+      const q = parseRange(url.searchParams)
+      if (!q.ok) return sendError(response, q)
+      const teams = parseTeamList(url.searchParams.get('teams'))
+      if (!teams) return sendError(response, { status: 400, error: 'team_invalid', message: 'Cell team không hợp lệ.' })
+      const span = q.to - q.from
+      const fresh = url.searchParams.get('fresh') === '1'
+      const current = await readAll(q.env, q.from, q.to, [], fresh)
+      const apps = await appsOfTeams(q.env, teams)
+      if (!apps) {
+        // The same length of time just before, for "hôm qua 463"
+        const previous = projectList(await runInEnv(q.env, statsArgs(q.from - span, q.from, 1, 1)))
+        return send(response, 200, { success: true, env: q.env, teams, total: current.total, previousTotal: previous.total, partial: !current.complete, ...summarize(current.rows) })
+      }
+      const rows = current.rows.filter(inTeam(apps))
+      const previous = await readAll(q.env, q.from - span, q.from, [], fresh)
+      return send(response, 200, {
+        success: true, env: q.env, teams, teamApps: apps.size, total: rows.length, previousTotal: previous.rows.filter(inTeam(apps)).length,
+        partial: !current.complete || !previous.complete, ...summarize(rows),
+      })
     }
     if (route === '/log') {
       const q = parseLogQuery(url.searchParams)
@@ -131,6 +258,52 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
       if (!logUrl) return sendError(response, { status: 404, error: 'no_log', message: detail.logCount ? 'Link log không thuộc CDN momocdn.net nên không tải.' : 'Feedback này không có file log.' })
       const text = await fetchLog(logUrl)
       return send(response, 200, { success: true, env: q.env, detail, fileName: logFileName(q.autoId, logUrl), size: Buffer.byteLength(text), text })
+    }
+    if (route === '/apps') {
+      // Every mini app with its team, plus the user's own teams (names, icons) to put first: the Quét log picker
+      const env = parseEnv(url.searchParams.get('env'))
+      if (!env) return sendError(response, { status: 400, error: 'env_invalid', message: 'Môi trường phải là uat, staging hoặc production.' })
+      const teams = (await readTeams())?.filter(t => t.key !== ALL_APPS_TEAM) ?? []
+      return send(response, 200, { success: true, teams, apps: await allApps(env) })
+    }
+    if (route === '/scan/list') {
+      // autoIds only (newest first): the browser then scans them one by one through /scan/log
+      const q = parseScanList(url.searchParams)
+      if (!q.ok) return sendError(response, q)
+      // One read of the whole range (cached 2 min) serves any number of apps; a range too big to read whole
+      // falls back to asking for each app (both id spellings)
+      const byApp = new Map<string, Map<string, FeedbackRow>>(q.apps.map(k => [k, new Map()]))
+      let partial = false
+      const everything = await readAll(q.env, q.from, q.to)
+      if (everything.complete) {
+        for (const row of everything.rows) byApp.get(appKey(row.miniAppId))?.set(row.autoId, row)
+      } else {
+        for (const key of q.apps) {
+          for (const id of scanAppIds(key)) {
+            const one = await readAll(q.env, q.from, q.to, [`--appId=${id}`])
+            partial ||= !one.complete
+            for (const row of one.rows) byApp.get(key)!.set(row.autoId, row)
+          }
+        }
+      }
+      const apps = q.apps.map(key => {
+        const sorted = [...byApp.get(key)!.values()].sort((a, b) => b.time.localeCompare(a.time))
+        return { key, total: sorted.length, autoIds: sorted.slice(0, SCAN_MAX_LOGS_PER_APP).map(r => r.autoId) }
+      })
+      return send(response, 200, { success: true, env: q.env, apps, partial })
+    }
+    if (route === '/scan/log') {
+      // The log is read here and reduced to ids (refID, blockID, trigger label): no log text or user text leaves
+      const q = parseLogQuery(url.searchParams)
+      if (!q.ok) return sendError(response, q)
+      const json = await runInEnv(q.env, q.args)
+      const detail = projectDetail(json)
+      const logUrl = pickLogUrl(json)
+      if (!logUrl) return sendError(response, { status: 404, error: 'no_log', message: 'Feedback này không có file log.' })
+      const parsed = parseLog(await fetchLog(logUrl))
+      const cns = parsed.entries.length ? analyzeCornerstone(parsed, analyzeLog(parsed).appNames) : null
+      const result: ScanLogResult = { autoId: q.autoId, feedbackApp: detail.miniAppId, mounts: cns?.mounts.length ?? 0, groups: cns ? multiRefGroups(cns) : [] }
+      return send(response, 200, { success: true, ...result })
     }
     return sendError(response, { status: 404, error: 'not_found', message: 'Không có đường dẫn này.' })
   } catch (err) {

@@ -1,10 +1,24 @@
 import { useRef, useState, type DragEvent } from 'react'
-import { NavLink } from 'react-router-dom'
+import { Navigate, NavLink, useNavigate } from 'react-router-dom'
 import { useFeedbackLog } from '../../context/FeedbackLogContext'
 import Icon from '../Icon'
 import { MASK } from '../../lib/feedbackLog/mask'
 
 const ACCEPT = '.yml,.yaml,.log,.txt,text/plain'
+
+/**
+ * TẠM TẮT (13/12): nạp file log .yml bằng tay. Log feedback chỉ lấy từ Webadmin.
+ * Code nạp file vẫn giữ nguyên; bật lại bằng cách đổi thành true.
+ */
+export const FILE_IMPORT = false
+
+/** The list of feedback, where every log opens from and returns to */
+export const FEEDBACK_LIST_PATH = '/miniapp/feedback'
+
+/** What a log tab shows with no log open: the file drop area, or (file import off) the feedback list. */
+export function NoLog() {
+  return FILE_IMPORT ? <LogDropzone /> : <Navigate to={FEEDBACK_LIST_PATH} replace />
+}
 
 export function useFilePicker(onLoaded?: () => void) {
   const { load } = useFeedbackLog()
@@ -64,17 +78,28 @@ const sizeText = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1
 export function LogFileBar() {
   const { log, clear, loading, error } = useFeedbackLog()
   const picker = useFilePicker()
+  const navigate = useNavigate()
   if (!log) return null
+  // From any tab (Tổng quan, Xem log, Cornerstone) closing goes back to the list, not to an empty tab
+  const close = () => { clear(); navigate(FEEDBACK_LIST_PATH) }
   return (
     <div className="fl-filebar">
       {picker.element}
+      {/* A log opened from the Webadmin list leads with a clear way back to that list */}
+      {log.origin && (
+        <button type="button" className="btn btn-outline btn-sm fl-filebar-back" onClick={close}>
+          <Icon name="arrow" size={16} />Danh sách feedback
+        </button>
+      )}
       <Icon name="docs" size={16} />
       <span className="fl-filebar-name" title={log.fileName}>{log.fileName}</span>
       <span className="fl-filebar-meta">{log.origin && <>{log.origin} · </>}{sizeText(log.fileSize)} · {log.parsed.entries.length.toLocaleString('vi-VN')} dòng · {log.overview.startClock.slice(0, 8)} – {log.overview.endClock.slice(0, 8)}</span>
-      <span className="fl-filebar-actions">
-        <button type="button" className="btn btn-outline btn-sm" onClick={picker.open} disabled={loading}>{loading ? 'Đang đọc…' : 'Đổi file'}</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={clear}>{log.origin ? 'Về danh sách' : 'Đóng file'}</button>
-      </span>
+      {!log.origin && (
+        <span className="fl-filebar-actions">
+          {FILE_IMPORT && <button type="button" className="btn btn-outline btn-sm" onClick={picker.open} disabled={loading}>{loading ? 'Đang đọc…' : 'Đổi file'}</button>}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={close}>Đóng file</button>
+        </span>
+      )}
       {error && <p className="notice notice-danger" role="alert">{error}</p>}
       <FeedbackTabs />
     </div>

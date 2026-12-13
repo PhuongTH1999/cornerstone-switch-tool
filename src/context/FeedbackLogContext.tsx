@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom'
 import { parseLog, type ParsedLog } from '../lib/feedbackLog/parse'
 import { analyzeLog, type LogOverview } from '../lib/feedbackLog/analyze'
 import { analyzeCornerstone, type CnsReport } from '../lib/feedbackLog/cornerstone'
+import type { FeedbackDetail } from '../lib/webadmin/feedbackProxy'
 
 /** Files larger than this are refused: the whole log is parsed in the browser tab. */
 export const MAX_LOG_BYTES = 30 * 1024 * 1024
@@ -12,6 +13,10 @@ export interface LoadedLog {
   fileSize: number
   /** Where the log came from when it was not a dropped file, e.g. "Webadmin · Production · #6084552". */
   origin?: string
+  /** Screenshots attached to the feedback (Webadmin, momocdn.net links only) */
+  images?: string[]
+  /** The feedback as Webadmin stores it: what the user wrote even when the log has no report line */
+  detail?: FeedbackDetail
   parsed: ParsedLog
   overview: LogOverview
   cns: CnsReport
@@ -23,7 +28,7 @@ interface FeedbackLogState {
   error: string
   load: (file: File) => Promise<void>
   /** Loads log text fetched elsewhere (Webadmin). Throws on an empty or unreadable log. */
-  loadText: (text: string, fileName: string, origin: string) => Promise<void>
+  loadText: (text: string, fileName: string, origin: string, detail?: FeedbackDetail) => Promise<void>
   clear: () => void
 }
 
@@ -64,11 +69,11 @@ export function FeedbackLogProvider({ children, initial = null }: { children?: R
     }
   }, [])
 
-  const loadText = useCallback(async (text: string, fileName: string, origin: string) => {
+  const loadText = useCallback(async (text: string, fileName: string, origin: string, detail?: FeedbackDetail) => {
     setError('')
     // Let the caller's loading state paint before the synchronous parse
     await new Promise(resolve => setTimeout(resolve, 0))
-    setLog({ ...analyzeText(text, fileName, new TextEncoder().encode(text).length), origin })
+    setLog({ ...analyzeText(text, fileName, new TextEncoder().encode(text).length), origin, images: detail?.images ?? [], detail })
   }, [])
 
   const clear = useCallback(() => { setLog(null); setError('') }, [])

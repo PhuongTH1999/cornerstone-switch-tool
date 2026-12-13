@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useFeedbackLog, type LoadedLog } from '../../context/FeedbackLogContext'
-import { LogDropzone, LogFileBar, MaskedText } from '../../components/miniapp/LogImport'
+import { LogFileBar, MaskedText, NoLog } from '../../components/miniapp/LogImport'
 import JsonTree from '../../components/miniapp/JsonTree'
 import { entryFields, type LogEntry } from '../../lib/feedbackLog/parse'
 import { appLabel, shortAppId } from '../../lib/feedbackLog/analyze'
@@ -23,7 +23,7 @@ export default function LogViewerPage() {
   return (
     <main className="page fl-page fl-viewer-page">
       {log && <h1 className="sr-only">Xem log feedback</h1>}
-      {log ? <><LogFileBar /><Viewer log={log} /></> : <LogDropzone />}
+      {log ? <><LogFileBar /><Viewer log={log} /></> : <NoLog />}
     </main>
   )
 }
@@ -58,9 +58,25 @@ function Viewer({ log }: { log: LoadedLog }) {
   const [app, setApp] = useState(() => params.get('app') ?? '')
   /** Which visit of `app` the flow opens on (the moment clicked in the session flow) */
   const [appAt, setAppAt] = useState<number | undefined>(() => (params.get('at') ? Number(params.get('at')) : undefined))
-  /** Set from the flow panel: only lines of one screen's time span */
-  const [range, setRange] = useState<{ start: number, end: number, label: string } | null>(null)
-  useEffect(() => setRange(null), [app])
+  /** Set from a flow panel (here, or Tổng quan via ?from&to&screen): only lines of one screen's time span */
+  const [range, setRangeState] = useState<{ start: number, end: number, label: string } | null>(() => {
+    const start = Number(params.get('from')), end = Number(params.get('to'))
+    return Number.isFinite(start) && Number.isFinite(end) && end > start && params.get('from') ? { start, end, label: params.get('screen') ?? '' } : null
+  })
+  const setRange = (next: { start: number, end: number, label: string } | null) => {
+    setRangeState(next)
+    if (!next && params.has('from')) {
+      const p = new URLSearchParams(params); p.delete('from'); p.delete('to'); p.delete('screen'); setParams(p, { replace: true })
+    }
+  }
+  // Picking another mini app drops the screen filter. Compared with the last app, not "first run",
+  // so a filter from the URL survives React running effects twice in development
+  const lastApp = useRef(app)
+  useEffect(() => {
+    if (lastApp.current === app) return
+    lastApp.current = app
+    setRange(null)
+  }, [app])
   const [limit, setLimit] = useState(PAGE)
   const [view, setView] = useState<'fields' | 'raw'>('fields')
   const [copied, setCopied] = useState(false)
@@ -146,10 +162,11 @@ function Viewer({ log }: { log: LoadedLog }) {
           {app && !apps.some(([a]) => a === app) && <option value={app}>{appLabel(names, app)} ({shortAppId(app)})</option>}
           {apps.map(([a, n]) => <option key={a} value={a}>{appLabel(names, a)} ({shortAppId(a)}) · {n.toLocaleString('vi-VN')} dòng</option>)}
         </select>
-        <span className="fl-muted">Chọn một mini app để xem luồng và log của riêng app đó.</span>
+        <span className="fl-muted">Chọn một mini app để xem luồng và log của riêng app đó. Luồng cả phiên ở tab Tổng quan.</span>
       </div>
 
-      <FlowPanel log={log} appId={app} at={appAt} range={range} onRange={setRange} onLine={jumpTo} onApp={(a, t) => { setApp(a); setAppAt(t) }} />
+      {/* The whole-session flow lives in Tổng quan; here only one app's own flow */}
+      {app && <FlowPanel log={log} appId={app} at={appAt} range={range} onRange={setRange} onLine={jumpTo} onApp={(a, t) => { setApp(a); setAppAt(t) }} />}
 
       <div ref={filtersRef} className="fl-filters" role="search" aria-label="Bộ lọc">
         <input type="search" className="fl-search" placeholder="Tìm trong log: URL, mã lỗi, appId…" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE) }} aria-label="Tìm trong log" />
