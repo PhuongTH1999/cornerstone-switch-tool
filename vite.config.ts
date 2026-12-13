@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { cnsLayoutProxy } from './server/cnsLayoutProxy'
+import { webadminProxy } from './server/webadminProxy'
 
 export default defineConfig({
-  plugins: [react(), cnsLayoutProxy()],
+  plugins: [react(), cnsLayoutProxy(), webadminProxy()],
   server: {
     port: 5173,
     open: true,

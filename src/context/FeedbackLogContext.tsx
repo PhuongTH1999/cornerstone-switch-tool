@@ -10,6 +10,8 @@ export const MAX_LOG_BYTES = 30 * 1024 * 1024
 export interface LoadedLog {
   fileName: string
   fileSize: number
+  /** Where the log came from when it was not a dropped file, e.g. "Webadmin · Production · #6084552". */
+  origin?: string
   parsed: ParsedLog
   overview: LogOverview
   cns: CnsReport
@@ -20,6 +22,8 @@ interface FeedbackLogState {
   loading: boolean
   error: string
   load: (file: File) => Promise<void>
+  /** Loads log text fetched elsewhere (Webadmin). Throws on an empty or unreadable log. */
+  loadText: (text: string, fileName: string, origin: string) => Promise<void>
   clear: () => void
 }
 
@@ -60,8 +64,15 @@ export function FeedbackLogProvider({ children, initial = null }: { children?: R
     }
   }, [])
 
+  const loadText = useCallback(async (text: string, fileName: string, origin: string) => {
+    setError('')
+    // Let the caller's loading state paint before the synchronous parse
+    await new Promise(resolve => setTimeout(resolve, 0))
+    setLog({ ...analyzeText(text, fileName, new TextEncoder().encode(text).length), origin })
+  }, [])
+
   const clear = useCallback(() => { setLog(null); setError('') }, [])
-  const value = useMemo(() => ({ log, loading, error, load, clear }), [log, loading, error, load, clear])
+  const value = useMemo(() => ({ log, loading, error, load, loadText, clear }), [log, loading, error, load, loadText, clear])
 
   return <FeedbackLogContext.Provider value={value}>{children ?? <Outlet />}</FeedbackLogContext.Provider>
 }

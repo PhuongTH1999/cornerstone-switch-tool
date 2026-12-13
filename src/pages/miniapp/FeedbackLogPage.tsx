@@ -1,9 +1,12 @@
 import { useState } from 'react'
+import WebadminFeedback from '../../components/miniapp/WebadminFeedback'
+import { isLocalHost } from '../../lib/webadmin/feedbackProxy'
 import { Link, useNavigate } from 'react-router-dom'
 import FlowPanel from '../../components/miniapp/FlowPanel'
 import { useFeedbackLog, type LoadedLog } from '../../context/FeedbackLogContext'
 import { LogDropzone, LogFileBar } from '../../components/miniapp/LogImport'
 import { appLabel, fmt, shortAppId, type Issue, type JourneyStop } from '../../lib/feedbackLog/analyze'
+import Icon from '../../components/Icon'
 import '../../styles/miniapp.scss'
 
 /** Same app → same colour across the journey. Eight hues, defined as CSS variables (light and dark). */
@@ -24,12 +27,39 @@ export default function FeedbackLogPage() {
       {!log && (
         <header className="page-header">
           <h1 className="page-title">Log feedback</h1>
-          <p className="page-lead">Nhập file log người dùng gửi kèm góp ý để xem họ viết gì, đã đi qua những màn hình nào, lỗi gì xảy ra và mini app nào liên quan.</p>
+          <p className="page-lead">Lấy feedback thẳng từ Webadmin hoặc nạp file log người dùng gửi kèm góp ý, để xem họ viết gì, đã đi qua những màn hình nào, lỗi gì xảy ra và mini app nào liên quan.</p>
         </header>
       )}
       {log && <h1 className="sr-only">Log feedback</h1>}
-      {log ? <><LogFileBar /><Overview log={log} /></> : <LogDropzone />}
+      {log ? <><LogFileBar /><Overview log={log} /></> : <SourcePicker />}
     </main>
+  )
+}
+
+type Source = 'webadmin' | 'file'
+const SOURCE_KEY = 'miniapp.feedbackSource'
+
+/** Where the log comes from: Webadmin (local CLI) or a dropped file. The choice is remembered on this browser. */
+function SourcePicker() {
+  const [source, setSourceState] = useState<Source>(() => {
+    const saved = localStorage.getItem(SOURCE_KEY)
+    if (saved === 'webadmin' || saved === 'file') return saved
+    // Webadmin needs the CLI on this machine, so only a local App Hub starts there
+    return isLocalHost(window.location.host) ? 'webadmin' : 'file'
+  })
+  const setSource = (s: Source) => { setSourceState(s); localStorage.setItem(SOURCE_KEY, s) }
+  return (
+    <div className="fl-stack">
+      <div className="wa-sources" role="tablist" aria-label="Nguồn log feedback">
+        <button type="button" role="tab" aria-selected={source === 'webadmin'} className={`wa-source${source === 'webadmin' ? ' active' : ''}`} onClick={() => setSource('webadmin')}>
+          <Icon name="history" size={20} />Lấy từ Webadmin
+        </button>
+        <button type="button" role="tab" aria-selected={source === 'file'} className={`wa-source${source === 'file' ? ' active' : ''}`} onClick={() => setSource('file')}>
+          <Icon name="docs" size={20} />Nạp file log (.yml)
+        </button>
+      </div>
+      {source === 'webadmin' ? <WebadminFeedback onUseFile={() => setSource('file')} /> : <LogDropzone />}
+    </div>
   )
 }
 

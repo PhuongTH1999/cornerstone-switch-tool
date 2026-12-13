@@ -70,10 +70,10 @@ export function LogFileBar() {
       {picker.element}
       <Icon name="docs" size={16} />
       <span className="fl-filebar-name" title={log.fileName}>{log.fileName}</span>
-      <span className="fl-filebar-meta">{sizeText(log.fileSize)} · {log.parsed.entries.length.toLocaleString('vi-VN')} dòng · {log.overview.startClock.slice(0, 8)} – {log.overview.endClock.slice(0, 8)}</span>
+      <span className="fl-filebar-meta">{log.origin && <>{log.origin} · </>}{sizeText(log.fileSize)} · {log.parsed.entries.length.toLocaleString('vi-VN')} dòng · {log.overview.startClock.slice(0, 8)} – {log.overview.endClock.slice(0, 8)}</span>
       <span className="fl-filebar-actions">
         <button type="button" className="btn btn-outline btn-sm" onClick={picker.open} disabled={loading}>{loading ? 'Đang đọc…' : 'Đổi file'}</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={clear}>Đóng file</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={clear}>{log.origin ? 'Về danh sách' : 'Đóng file'}</button>
       </span>
       {error && <p className="notice notice-danger" role="alert">{error}</p>}
       <FeedbackTabs />
