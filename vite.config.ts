@@ -15,8 +15,16 @@ function teamAi(env: TeamEnv): Plugin {
   }
 }
 
+/** Env for the dev team AI: sessions are checked with the same backend the browser signs in with (VITE_API_URL, or the /api proxy). */
+function teamEnv(mode: string): TeamEnv {
+  const env: TeamEnv = { ...process.env, ...loadEnv(mode, process.cwd(), '') }
+  const api = env.VITE_API_URL?.trim()
+  if (!env.HUB_API_URL) env.HUB_API_URL = api && /^https?:\/\//.test(api) ? api : 'http://localhost:3000/api'
+  return env
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), cnsLayoutProxy(), webadminProxy(), aiProxy(), teamAi({ ...process.env, ...loadEnv(mode, process.cwd(), '') })],
+  plugins: [react(), cnsLayoutProxy(), webadminProxy(), aiProxy(), teamAi(teamEnv(mode))],
   server: {
     port: 5173,
     open: true,

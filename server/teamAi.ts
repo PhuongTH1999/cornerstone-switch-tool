@@ -171,8 +171,15 @@ async function geminiTurn(key: string, model: string, turns: TeamTurn[], emit: E
   return tokens
 }
 
-async function momoTurn(key: string, model: string, turns: TeamTurn[], emit: Emit, signal: AbortSignal, env: TeamEnv): Promise<number> {
+/** The `user` the gateway expects, as in the team's working curl; MOMO_LLM_USER changes it. */
+const MOMO_LLM_DEFAULT_USER = 'momo_ot'
+/** As in the team's working curl: this model is set up for 2048 output tokens. */
+const MOMO_MAX_TOKENS = 2048
+
+/** The MoMo gateway speaks the OpenAI chat API, called the way the team's working curl does; streams when it can. */
+async function momoTurn(key: string, model: string, turns: TeamTurn[], emit: Emit, signal: AbortSignal, env: TeamEnv, stream = true): Promise<number> {
   const base = (env.MOMO_LLM_BASE_URL || MOMO_LLM_BASE_URL).replace(/\/+$/, '')
+  const text = (t: string) => [{ type: 'text', text: t }]
   let res: Response
   try {
     res = await fetch(`${base}/chat/completions`, {
@@ -180,21 +187,36 @@ async function momoTurn(key: string, model: string, turns: TeamTurn[], emit: Emi
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
-        ...(env.MOMO_LLM_USER ? { user: env.MOMO_LLM_USER } : {}),
-        stream: true,
+        user: env.MOMO_LLM_USER || MOMO_LLM_DEFAULT_USER,
         temperature: 0.3,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens: MOMO_MAX_TOKENS,
+        repetition_penalty: 1.05,
         chat_template_kwargs: { enable_thinking: false },
-        messages: [{ role: 'system', content: TEAM_SYSTEM }, ...turns.map(t => ({ role: t.role, content: t.text }))],
+        ...(stream ? { stream: true } : {}),
+        messages: [{ role: 'system', content: text(TEAM_SYSTEM) }, ...turns.map(t => ({ role: t.role, content: text(t.text) }))],
       }),
       signal,
     })
   } catch (err) {
     if (signal.aborted) throw err
-    // Most likely the internal address is not reachable from where this server runs
-    throw new TeamAiError(0, `Không gọi được LLM nội bộ MoMo (${new URL(base).host}). Địa chỉ này có thể chỉ mở trong mạng MoMo.`)
+    // Most likely the address does not let this server in (network or IP allow list)
+    throw new TeamAiError(0, `Không gọi được LLM nội bộ MoMo (${new URL(base).host}) từ server App Hub. Gateway có thể chỉ cho một số mạng hoặc IP gọi vào.`)
   }
-  if (!res.ok) throw await failure(res, 'LLM nội bộ')
+  if (!res.ok) {
+    const err = await failure(res, 'LLM nội bộ')
+    // A gateway that does not stream: ask again for the whole answer at once
+    if (stream && [400, 422, 501].includes(res.status) && /stream/i.test(err.message)) return momoTurn(key, model, turns, emit, signal, env, false)
+    throw err
+  }
+  // Some gateways answer in one piece even when asked to stream
+  if (!stream || !(res.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    const body = await res.json() as { choices?: Array<{ message?: { content?: string, reasoning_content?: string } }>, usage?: { total_tokens?: number } }
+    const message = body.choices?.[0]?.message
+    if (message?.reasoning_content) emit({ type: 'thinking', text: message.reasoning_content })
+    if (message?.content) emit({ type: 'text', text: message.content })
+    else throw new TeamAiError(502, 'LLM nội bộ trả về câu trả lời rỗng.')
+    return body.usage?.total_tokens ?? 0
+  }
   let tokens = 0
   for await (const data of sseData(res.body!)) {
     if (data === '[DONE]') break

@@ -5,8 +5,8 @@ import remarkGfm from 'remark-gfm'
 import Icon from '../Icon'
 import { AI_PROVIDERS, PROVIDER_INFO, SETUP_SENTENCE, WEBADMIN_SIMS, simStart, type AiProvider, type ChatEvent, type SimState, type WebadminSim } from '../../lib/ai/aiRules'
 import {
-  AiError, answerPermission, deleteApiKey, fetchAiStatus, fetchTeamStatus, resetChat, saveApiKey, saveProvider, saveShareUserText, saveTeamProvider, savedProvider, savedShareUserText, savedTeamProvider,
-  streamChat, streamTeamChat, type AiStatus, type TeamStatus,
+  AiError, answerPermission, deleteApiKey, fetchAiStatus, fetchTeamStatus, resetChat, saveApiKey, saveProvider, saveShareUserText, saveSource, saveTeamProvider, savedProvider, savedShareUserText, savedSource, savedTeamProvider,
+  streamChat, streamTeamChat, type AiSource, type AiStatus, type TeamStatus,
 } from '../../lib/ai/client'
 import { TEAM_PROVIDER_NAME, TEAM_PROVIDER_NOTE, type TeamProvider, type TeamTurn } from '../../lib/ai/teamRules'
 import { fetchStatus } from '../../lib/webadmin/client'
@@ -164,19 +164,22 @@ export default function AiPanel() {
 
   const [team, setTeam] = useState<TeamState>({ kind: 'idle' })
   const [teamChoice, setTeamChoice] = useState<TeamProvider | null>(savedTeamProvider)
+  // On a machine with the local proxy (yarn dev): the team AI comes first, like the web; the personal key stays one click away
+  const [source, setSource] = useState<AiSource>(savedSource)
 
   // Only the newest check counts: an older one that answers late must not overwrite it
   const checkSeq = useRef(0)
   const refresh = useCallback(() => {
     const seq = ++checkSeq.current
-    fetchAiStatus().then(status => { if (seq !== checkSeq.current) return; setState({ kind: 'ok', status }); setTeam({ kind: 'idle' }) }, (e: unknown) => {
+    const checkTeam = () => {
+      setTeam(t => (t.kind === 'ok' ? t : { kind: 'checking' }))
+      fetchTeamStatus().then(status => { if (seq === checkSeq.current) setTeam({ kind: 'ok', status }) }, (err: unknown) => { if (seq === checkSeq.current) setTeam({ kind: 'error', message: err instanceof Error ? err.message : 'Không gọi được AI của team.' }) })
+    }
+    // The team AI is asked for everywhere: the web has nothing else, and yarn dev shows it first when it is on
+    checkTeam()
+    fetchAiStatus().then(status => { if (seq === checkSeq.current) setState({ kind: 'ok', status }) }, (e: unknown) => {
       if (seq !== checkSeq.current) return
       setState({ kind: 'unavailable', message: e instanceof Error ? e.message : 'Không gọi được proxy AI.' })
-      // No local proxy (the deployed site): use the team AI on the server
-      if (e instanceof AiError && e.code === 'unavailable') {
-        setTeam(t => (t.kind === 'ok' ? t : { kind: 'checking' }))
-        fetchTeamStatus().then(status => { if (seq === checkSeq.current) setTeam({ kind: 'ok', status }) }, (err: unknown) => { if (seq === checkSeq.current) setTeam({ kind: 'error', message: err instanceof Error ? err.message : 'Không gọi được AI của team.' }) })
-      }
     })
     fetchStatus().then(setCli, () => setCli(null))
   }, [])
@@ -289,9 +292,11 @@ export default function AiPanel() {
     try {
       if (teamMode && teamActive) {
         // The server keeps nothing: send the conversation so far (text only), with this question last
-        const history: TeamTurn[] = items.filter((i): i is Extract<Item, { kind: 'me' | 'ai' }> => i.kind === 'me' || i.kind === 'ai')
+        // Questions that got no answer (an error) are left out, so a retried question is not sent twice
+        const said = items.filter((i): i is Extract<Item, { kind: 'me' | 'ai' }> => i.kind === 'me' || i.kind === 'ai')
+        const history: TeamTurn[] = said.filter((i, n) => i.kind === 'ai' || said[n + 1]?.kind === 'ai')
           .map(i => ({ role: i.kind === 'me' ? 'user' : 'assistant', text: i.text }))
-        await streamTeamChat(teamActive, again ? history : [...history, { role: 'user', text: t }], where, onEvent, controller.signal)
+        await streamTeamChat(teamActive, [...history, { role: 'user', text: t }], where, onEvent, controller.signal)
       }
       else await streamChat(active, memory.chatId, t, share, simMode, where, onEvent, controller.signal)
     } catch (e) {
@@ -335,9 +340,12 @@ export default function AiPanel() {
   const active: AiProvider = all && chosen && all[chosen].connected ? chosen : (all && AI_PROVIDERS.find(p => all[p].connected)) || chosen || 'claude'
   const status = all ? all[active] : null
   const progress = busy ? [...items].reverse().find((i): i is Extract<Item, { kind: 'tool' }> => i.kind === 'tool' && i.state === 'run')?.progress ?? '' : ''
-  const teamMode = state.kind === 'unavailable' && team.kind !== 'idle'
   const teamStatus = team.kind === 'ok' ? team.status : null
   const teamProviders = teamStatus?.allowed ? teamStatus.providers : []
+  // Web (no local proxy): always the team AI. yarn dev: the team AI when it is on for this person, unless they chose their own key
+  const teamMode = (state.kind === 'unavailable' && team.kind !== 'idle') || (state.kind === 'ok' && teamProviders.length > 0 && source === 'team')
+  // yarn dev with both: the gear can switch between the team AI and the personal key
+  const canSwitch = state.kind === 'ok' && teamProviders.length > 0
   const teamActive: TeamProvider | null = teamProviders.find(p => p.id === teamChoice)?.id ?? teamProviders[0]?.id ?? null
   const name = teamMode ? (teamActive ? TEAM_PROVIDER_NAME[teamActive] : 'AI') : PROVIDER_INFO[active].name
   // In debug mode the card follows the pretend state, not the real CLI
@@ -351,8 +359,12 @@ export default function AiPanel() {
   }, [status?.connected, teamActive, state.kind, cli, realReady])
 
   const pickTeam = (p: TeamProvider) => {
-    if (p !== teamActive) { newChat(); setTeamChoice(p); saveTeamProvider(p) }
+    if (p !== teamActive || !teamMode) { newChat(); setTeamChoice(p); saveTeamProvider(p) }
+    if (!teamMode) { setSource('team'); saveSource('team') }
     setSettings(false)
+  }
+  const useOwnKey = () => {
+    newChat(); setSource('local'); saveSource('local')
   }
 
   const changeSim = (mode: WebadminSim | null) => {
@@ -399,7 +411,7 @@ export default function AiPanel() {
         {teamMode && teamActive ? <TeamLogo p={teamActive} /> : !teamMode && status?.connected ? <Logo p={active} /> : <span className="ai-logo ai-logo-off" aria-hidden="true"><Icon name="sparkle" size={15} /></span>}
         <b className="ai-grow">Trợ lý AI</b>
         {teamMode ? teamActive && <span className="ai-chip ai-chip-ok">{name} · team cấp</span> : status?.connected && <span className="ai-chip ai-chip-ok">{name} · key của bạn</span>}
-        {(!teamMode || teamProviders.length > 1) && <button type="button" className={`ai-icon-btn${settings ? ' is-on' : ''}`} aria-pressed={settings} aria-label="Cài đặt AI" title="Cài đặt AI" onClick={() => setSettings(v => !v)}><Icon name="settings" size={16} /></button>}
+        {(!teamMode || teamProviders.length > 1 || canSwitch) && <button type="button" className={`ai-icon-btn${settings ? ' is-on' : ''}`} aria-pressed={settings} aria-label="Cài đặt AI" title="Cài đặt AI" onClick={() => setSettings(v => !v)}><Icon name="settings" size={16} /></button>}
         <button type="button" className="ai-icon-btn" aria-label="Đóng khung AI" title="Đóng (Esc)" onClick={closeAiPanel}><Icon name="close" size={16} /></button>
       </header>
 
@@ -432,20 +444,24 @@ export default function AiPanel() {
           <p className="fl-muted">Server chưa có key AI của team. Người quản lý App Hub thêm key trong Vercel (biến môi trường), rồi deploy lại.</p>
         </section>
       )}
-      {teamMode && settings && teamProviders.length > 1 && (
+      {teamMode && settings && (teamProviders.length > 1 || canSwitch) && (
         <div className="ai-panel-scroll ai-settings">
           <b className="ai-settings-title">Chọn AI của team</b>
           {teamProviders.map(p => (
             <button key={p.id} type="button" className={`panel ai-card ai-team-pick${p.id === teamActive ? ' is-on' : ''}`} aria-pressed={p.id === teamActive} onClick={() => pickTeam(p.id)}>
               <span className="ai-card-head"><TeamLogo p={p.id} /><span><b>{p.name}</b><span className="fl-muted"> · {p.model}</span></span></span>
-              <span className="fl-muted ai-note">{TEAM_PROVIDER_NOTE[p.id]}</span>
             </button>
           ))}
+          {canSwitch && (
+            <button type="button" className="panel ai-card ai-team-pick" onClick={useOwnKey}>
+              <span className="ai-card-head"><span className="ai-logo ai-logo-off" aria-hidden="true"><Icon name="settings" size={15} /></span><span><b>Key cá nhân trên máy</b><span className="fl-muted"> · đọc được Webadmin</span></span></span>
+            </button>
+          )}
           <p className="fl-muted ai-note">Đổi AI sẽ bắt đầu cuộc trò chuyện mới.</p>
         </div>
       )}
 
-      {all && !status?.connected && !settings && (
+      {all && !teamMode && !status?.connected && !settings && (
         <section className="ai-empty ai-panel-scroll">
           <Icon name="bot" size={28} />
           <h2>Chưa kết nối AI nào</h2>
@@ -458,6 +474,11 @@ export default function AiPanel() {
       {all && settings && !teamMode && (
         <div className="ai-panel-scroll ai-settings">
           <b className="ai-settings-title">Cài đặt AI</b>
+          {canSwitch && teamActive && (
+            <button type="button" className="panel ai-card ai-team-pick" onClick={() => pickTeam(teamActive)}>
+              <span className="ai-card-head"><TeamLogo p={teamActive} /><span><b>Dùng AI của team</b><span className="fl-muted"> · {TEAM_PROVIDER_NAME[teamActive]}, không cần key riêng</span></span></span>
+            </button>
+          )}
           {status?.connected ? (
             <section className="panel ai-card">
               <div className="ai-card-head">
@@ -530,7 +551,7 @@ export default function AiPanel() {
             onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}>
             {!items.length && (
               <div className="ai-chat-empty">
-                {teamMode && <p className="fl-muted ai-note">Bản web chưa đọc được dữ liệu Webadmin (feedback, log). Dán nội dung vào chat để AI phân tích.</p>}
+                {teamMode && <p className="fl-muted ai-note">AI của team chưa đọc được dữ liệu Webadmin (feedback, log). Dán nội dung vào chat để AI phân tích.</p>}
                 <p className="fl-muted">Thử hỏi:</p>
                 {(teamMode ? TEAM_SUGGESTIONS : LOCAL_SUGGESTIONS).map(q => (
                   <button key={q} type="button" className="ai-suggest" onClick={() => send(q)} disabled={busy}>{q}</button>

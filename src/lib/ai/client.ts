@@ -110,3 +110,9 @@ export async function streamTeamChat(provider: TeamProvider, messages: TeamTurn[
 const TEAM_PROVIDER_KEY = 'appHub.teamAi.provider'
 export const savedTeamProvider = (): TeamProvider | null => { try { const v = localStorage.getItem(TEAM_PROVIDER_KEY); return isTeamProvider(v) ? v : null } catch { return null } }
 export const saveTeamProvider = (p: TeamProvider): void => { try { localStorage.setItem(TEAM_PROVIDER_KEY, p) } catch { /* private mode */ } }
+
+/** Where the panel's AI comes from on yarn dev: the team AI (default) or the person's own key */
+export type AiSource = 'team' | 'local'
+const SOURCE_KEY = 'appHub.aiPanel.source'
+export const savedSource = (): AiSource => { try { return localStorage.getItem(SOURCE_KEY) === 'local' ? 'local' : 'team' } catch { return 'team' } }
+export const saveSource = (s: AiSource): void => { try { localStorage.setItem(SOURCE_KEY, s) } catch { /* private mode */ } }
