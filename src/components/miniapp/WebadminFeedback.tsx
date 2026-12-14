@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { useFeedbackLog } from '../../context/FeedbackLogContext'
 import TeamPicker from './TeamPicker'
 import AppPicker, { type AppCatalog } from './AppPicker'
+import AiSetupHint from './AiSetupHint'
 import { ENVS, ENV_LABEL, MAX_PAGE_SIZE, SCAN_MAX_APPS, type CellTeam, type CliStatus, type FeedbackList, type WebadminEnv } from '../../lib/webadmin/feedbackProxy'
 import { WebadminError, addDays, fetchApps, fetchFeedback, fetchLog, fetchStatus, fetchTeams, saveTeams, savedTeams, vnClock, vnDay, vnRange, type ListLink } from '../../lib/webadmin/client'
 
@@ -132,10 +133,12 @@ export default function WebadminFeedback({ onUseFile, onAvailability, link }: { 
   if (status.kind === 'checking') return <div className="panel wa-bar" role="status">Đang kiểm tra Webadmin CLI trên máy bạn…</div>
   if (status.kind === 'web') return <StateCard tone="muted" title="Đang mở bản web" onUseFile={onUseFile}>
     <p>Lấy từ Webadmin chỉ chạy khi bạn mở App Hub trên máy mình (<code>yarn dev</code>), vì lệnh <code>webadmin</code> dùng phiên đăng nhập SSO của riêng bạn.{onUseFile ? ' Trên bản web, hãy nạp file log.' : ''}</p>
+    <AiSetupHint web />
   </StateCard>
   if (status.kind === 'error') return <StateCard tone="warning" title="Không kiểm tra được Webadmin CLI" onRetry={check} onUseFile={onUseFile}><p>{status.message}</p></StateCard>
   if (!status.status.installed) return <StateCard tone="warning" title="Chưa cài Webadmin CLI" onRetry={check} onUseFile={onUseFile}>
-    <p>Cài một lần trên máy bạn, chạy <code>webadmin login</code>, rồi bấm Kiểm tra lại.</p>
+    <AiSetupHint />
+    <p>Hoặc tự cài một lần trên máy bạn, chạy <code>webadmin login</code>, rồi bấm Kiểm tra lại.</p>
     <pre className="wa-cmd">npm i -g @momo-platform/webadmin-cli</pre>
     <p><a href="https://adminapp.momocdn.net/cli" target="_blank" rel="noreferrer">Hướng dẫn cài (trang Webadmin CLI)</a></p>
   </StateCard>
@@ -153,6 +156,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability, link }: { 
           <button type="button" className="btn btn-outline btn-sm" onClick={check}>Kiểm tra lại</button>
         </div>
       )}
+      {needLogin && <AiSetupHint />}
 
       <form className="panel wa-filters" onSubmit={submit} aria-label="Bộ lọc feedback">
         <div className="wa-field">

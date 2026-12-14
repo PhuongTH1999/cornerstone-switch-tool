@@ -5,6 +5,7 @@ import { LEVEL_LABEL, ROLE_LABEL } from '../lib/hubApi'
 import { STATUS_LABEL, useHubModules, type HubModuleView } from '../modules/registry'
 import '../styles/navbar.scss'
 import Icon, { type IconName } from './Icon'
+import { toggleAiPanel, useAiPanel } from '../lib/ai/panel'
 
 // Same key and default as the pre-paint script in index.html.
 const THEME_KEY = 'cornerstone-theme'
@@ -82,6 +83,19 @@ function ModuleSwitcher({ currentId }: { currentId?: string }) {
   )
 }
 
+/** Trợ lý AI: opens the panel on the right. A dot when an AI is connected; a glow and "!" when Webadmin still needs setting up. */
+function AiButton() {
+  const { open, needsSetup, connected } = useAiPanel()
+  const label = needsSetup ? 'Trợ lý AI: Webadmin chưa tích hợp, AI có thể làm giúp' : 'Trợ lý AI'
+  return (
+    <button type="button" className={`navbar-ai-btn${open ? ' is-on' : ''}${needsSetup && !open ? ' is-need' : ''}`}
+      onClick={toggleAiPanel} aria-expanded={open} aria-controls="ai-panel" aria-label={label} title={`${label} (⌘J)`}>
+      <Icon name="sparkle" size={16} /><span>AI</span>
+      {needsSetup && !open ? <span className="navbar-ai-bang" aria-hidden="true">!</span> : connected && <span className="navbar-ai-dot" aria-hidden="true" />}
+    </button>
+  )
+}
+
 export default function Navbar({ moduleId }: { moduleId?: string }) {
   const { user, logout, canManageMembers } = useAuth()
   const navigate = useNavigate()
@@ -136,8 +150,9 @@ export default function Navbar({ moduleId }: { moduleId?: string }) {
       {/* Center: Spacer */}
       <div className="navbar-center"></div>
 
-      {/* Right: Theme + User */}
+      {/* Right: AI + Theme + User */}
       <div className="navbar-right">
+        <AiButton />
         <button
           className="navbar-icon-btn"
           onClick={toggleTheme}

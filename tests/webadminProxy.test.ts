@@ -97,7 +97,9 @@ test('personal fields never reach the browser', () => {
   assert.ok(!JSON.stringify(list).includes('0909'))
   const detail = projectDetail({ data: { auto_gen_id: 7, agent_id: '0909', session_key_v2: 'secret', log_urls: ['a'], image_urls: ['b'] } })
   assert.equal(detail.logCount, 1)
-  assert.ok(!/0909|secret|image/.test(JSON.stringify(detail)))
+  assert.ok(!/0909|secret/.test(JSON.stringify(detail)))
+  // Screenshots pass only as https momocdn.net links; anything else is dropped
+  assert.deepEqual(detail.images, [])
 })
 
 test('log URL must be https on momocdn.net', () => {

@@ -18,10 +18,11 @@ const render = (markdown: string) => renderToStaticMarkup(createElement(ReleaseM
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>')
 const { window } = dom
+// Node 22 has a read-only global navigator: replace it the way it is defined
+Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true, writable: true })
 Object.assign(globalThis, {
   window,
   document: window.document,
-  navigator: window.navigator,
   Node: window.Node,
   HTMLElement: window.HTMLElement,
   MutationObserver: window.MutationObserver,

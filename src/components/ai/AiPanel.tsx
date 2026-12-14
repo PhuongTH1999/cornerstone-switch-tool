@@ -1,0 +1,579 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import Icon from '../Icon'
+import { AI_PROVIDERS, PROVIDER_INFO, SETUP_SENTENCE, WEBADMIN_SIMS, simStart, type AiProvider, type ChatEvent, type SimState, type WebadminSim } from '../../lib/ai/aiRules'
+import {
+  AiError, answerPermission, deleteApiKey, fetchAiStatus, resetChat, saveApiKey, saveProvider, saveShareUserText, savedProvider, savedShareUserText, streamChat, type AiStatus,
+} from '../../lib/ai/client'
+import { fetchStatus } from '../../lib/webadmin/client'
+import type { CliStatus } from '../../lib/webadmin/feedbackProxy'
+import { closeAiPanel, pageLabel, setAiFlags, toggleAiPanel, useAiPanel } from '../../lib/ai/panel'
+import '../../styles/miniapp.scss'
+import '../../styles/ai-panel.scss'
+
+type Item =
+  | { kind: 'me', text: string }
+  | { kind: 'ai', text: string }
+  | { kind: 'tool', id: string, label: string, title: string, brief: string, progress: string, state: 'run' | 'ok' | 'fail', summary: string }
+  | { kind: 'ask', id: string, title: string, detail: string, state: 'open' | 'allowed' | 'denied' }
+  /** retry: the question to send again from the Thử lại button. */
+  | { kind: 'error', text: string, retry?: string }
+
+// The conversation survives moving between pages and closing the panel (not a reload)
+const memory: { chatId: string, items: Item[], sim: WebadminSim | null } = { chatId: crypto.randomUUID(), items: [], sim: null }
+
+/** One tool step: plain title + what it was asked; the raw call shows on click. */
+function ToolStep({ item }: { item: Extract<Item, { kind: 'tool' }> }) {
+  const [raw, setRaw] = useState(false)
+  return (
+    <div className={`ai-tool is-${item.state}`}>
+      <span className="ai-tool-mark" aria-hidden="true">{item.state === 'run' ? '' : item.state === 'ok' ? '✓' : '✕'}</span>
+      <button type="button" className="ai-tool-text" aria-expanded={raw} onClick={() => setRaw(r => !r)}>
+        <b>{item.title}</b>{item.brief && <span className="fl-muted"> · {item.brief}</span>}
+        {item.state === 'run' && item.progress && <span className="ai-tool-progress"> · {item.progress}</span>}
+        {item.summary && <span className={item.state === 'fail' ? 'ai-tool-fail' : 'fl-muted'}> → {item.summary}</span>}
+      </button>
+      {raw && <code className="ai-tool-raw">{item.label}</code>}
+    </div>
+  )
+}
+
+/** A title for what the AI is doing, from its reasoning summary: the last **bold heading**, else a plain phrase. */
+function thoughtTitle(text: string): string {
+  const heads = [...text.matchAll(/\*\*([^*\n]{3,90})\*\*/g)].map(m => m[1].trim().replace(/[:：.]+$/, ''))
+  return heads[heads.length - 1] ?? 'Đang suy nghĩ'
+}
+
+/** The tool steps of one answer, folded into one line; open it to see each step. */
+function StepGroup({ steps, live }: { steps: Array<Extract<Item, { kind: 'tool' }>>, live: boolean }) {
+  const [open, setOpen] = useState(false)
+  const failed = steps.filter(st => st.state === 'fail').length
+  // While they run, the status line under the chat says what is happening; the group appears once done
+  if (live) return null
+  return (
+    <div className={`ai-steps-group${open ? ' is-open' : ''}`}>
+      <button type="button" className="ai-think-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        Đã làm {steps.length} bước{failed ? ` · ${failed} lỗi` : ''}
+        <Icon name="chevron" size={12} />
+      </button>
+      {open && steps.map(st => <ToolStep key={st.id} item={st} />)}
+    </div>
+  )
+}
+
+const REMARK = [remarkGfm]
+
+/** One answer. Memoised: while the last answer streams, earlier ones are not parsed again. */
+const AiText = memo(function AiText({ text, live }: { text: string, live: boolean }) {
+  return <div className={`ai-msg-ai${live ? ' is-live' : ''}`}><ReactMarkdown remarkPlugins={REMARK}>{text}</ReactMarkdown></div>
+})
+
+/** Characters to show this frame: drains any backlog in about 18 frames (~0.3 s), never slower than 2 per frame. */
+function takeChunk(pending: string): string {
+  let n = Math.max(2, Math.ceil(pending.length / 18))
+  // Do not cut an emoji (a surrogate pair) in half
+  if (n < pending.length && /[\uD800-\uDBFF]/.test(pending[n - 1])) n++
+  return pending.slice(0, n)
+}
+
+type StatusState = { kind: 'checking' } | { kind: 'unavailable', message: string } | { kind: 'ok', status: AiStatus }
+
+const Logo = ({ p }: { p: AiProvider }) => <span className={`ai-logo ai-logo-${p}`} aria-hidden="true">{PROVIDER_INFO[p].logo}</span>
+
+/** Chọn AI: each one connects with a personal key; ChatGPT is not built yet. */
+function AiMenu({ status, onPick, label }: { status: AiStatus | null, onPick: (p: AiProvider) => void, label: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="ai-menu-wrap">
+      <button type="button" className="btn btn-primary btn-sm" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        {label} <Icon name="chevron" size={14} />
+      </button>
+      {open && (
+        <div className="ai-menu" role="menu">
+          {AI_PROVIDERS.map(p => (
+            <button key={p} type="button" role="menuitem" className="ai-menu-item" onClick={() => { setOpen(false); onPick(p) }}>
+              <Logo p={p} />
+              <span><b>{PROVIDER_INFO[p].name}</b><small>{status?.[p].connected ? `Đã kết nối · key …${status[p].keyTail}` : `Kết nối bằng API key ${PROVIDER_INFO[p].keysSite}`}</small></span>
+            </button>
+          ))}
+          <button type="button" role="menuitem" className="ai-menu-item" disabled><span className="ai-logo ai-logo-gpt" aria-hidden="true">G</span><span><b>ChatGPT</b><small>Sắp có</small></span></button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const usd = (n: number) => `$${n.toFixed(n < 1 ? 3 : 2)}`
+
+
+// Width: wide by default so tables fit; drag the left edge (or arrow keys on it) to change, remembered on this machine
+const WIDTH_KEY = 'appHub.aiPanel.width'
+const MIN_W = 380
+const maxWidth = () => Math.max(MIN_W, Math.min(1200, Math.round(window.innerWidth * 0.85)))
+const clampWidth = (w: number) => Math.round(Math.min(maxWidth(), Math.max(MIN_W, w)))
+/** About 38% of the screen: 560px on a laptop, up to 860px on a big monitor. */
+const defaultWidth = () => clampWidth(Math.min(860, Math.max(560, window.innerWidth * 0.38)))
+function savedWidth(): number {
+  try { const n = Number(localStorage.getItem(WIDTH_KEY)); return n ? clampWidth(n) : defaultWidth() } catch { return defaultWidth() }
+}
+function saveWidth(w: number) {
+  try { localStorage.setItem(WIDTH_KEY, String(w)) } catch { /* private mode: width just isn't remembered */ }
+}
+
+/** Trợ lý AI: one panel for all of App Hub, opened from the top bar; it slides in from the right and keeps the chat while you move between pages. */
+export default function AiPanel() {
+  const [state, setState] = useState<StatusState>({ kind: 'checking' })
+  const [cli, setCli] = useState<CliStatus | null | undefined>(undefined)
+  const [connecting, setConnecting] = useState<AiProvider | null>(null)
+  const [chosen, setChosen] = useState<AiProvider | null>(savedProvider)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [share, setShare] = useState(savedShareUserText)
+  const [items, setItems] = useState<Item[]>(memory.items)
+  const [busy, setBusy] = useState(false)
+  const panel = useAiPanel()
+  const where = pageLabel(useLocation().pathname)
+  const [draft, setDraft] = useState('')
+  const [settings, setSettings] = useState(false)
+  const [width, setWidth] = useState(savedWidth)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const aside = useRef<HTMLElement>(null)
+  const [copied, setCopied] = useState(false)
+  const [phase, setPhase] = useState('')
+  const [seconds, setSeconds] = useState(0)
+  const [simMode, setSimMode] = useState<WebadminSim | null>(memory.sim)
+  const [sim, setSim] = useState<SimState | null>(memory.sim ? simStart(memory.sim) : null)
+  const abort = useRef<AbortController | null>(null)
+  // Text from the server arrives in uneven bursts: it waits here and is shown a few characters per frame
+  const typer = useRef({ pending: '', frame: 0 })
+  const body = useRef<HTMLDivElement>(null)
+  // Follow new text only while the person is at the bottom; scrolling up to read stops it
+  const stick = useRef(true)
+
+  const refresh = useCallback(() => {
+    fetchAiStatus().then(status => setState({ kind: 'ok', status }), (e: unknown) => setState({ kind: 'unavailable', message: e instanceof Error ? e.message : 'Không gọi được proxy AI.' }))
+    fetchStatus().then(setCli, () => setCli(null))
+  }, [])
+  useEffect(refresh, [refresh])
+  // Opened from a "Tích hợp AI" hint: the setup sentence waits in the box, ready to send
+  useEffect(() => {
+    if (panel.draft && panel.nonce) { setDraft(panel.draft); setSettings(false) }
+  }, [panel.draft, panel.nonce])
+  useEffect(() => {
+    if (!panel.open) return
+    refresh()
+    const t = setTimeout(() => (input.current ?? aside.current)?.focus(), 200)
+    return () => clearTimeout(t)
+  }, [panel.open, refresh])
+  // A click outside the panel closes it. The chat stays, and an answer being written keeps going.
+  // Not counted as outside: the AI button (it toggles by itself) and anything that opens the panel (the Tích hợp AI hint).
+  useEffect(() => {
+    if (!panel.open) return
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return
+      const target = e.target as Element | null
+      if (!target || aside.current?.contains(target) || target.closest('.navbar-ai-btn, .ai-hint-go')) return
+      closeAiPanel()
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [panel.open])
+  // ⌘J / Ctrl+J opens and closes the panel from any page
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') { e.preventDefault(); toggleAiPanel() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  useEffect(() => { memory.items = items }, [items])
+  useEffect(() => () => abort.current?.abort(), [])
+  // Seconds since the question was sent, so a long step does not look stuck
+  useEffect(() => {
+    if (!busy) return
+    setSeconds(0)
+    const started = Date.now()
+    const timer = setInterval(() => setSeconds(Math.round((Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [busy])
+
+  const patch = (fn: (list: Item[]) => Item[]) => setItems(list => fn(list))
+
+  /** again: the same question after an error; its bubble is already there and the error line goes away. */
+  const appendText = (txt: string) => patch(list => {
+    const last = list[list.length - 1]
+    return last?.kind === 'ai' ? [...list.slice(0, -1), { ...last, text: last.text + txt }] : [...list, { kind: 'ai', text: txt }]
+  })
+  const pump = () => {
+    const tw = typer.current
+    tw.frame = 0
+    if (!tw.pending) return
+    const chunk = takeChunk(tw.pending)
+    tw.pending = tw.pending.slice(chunk.length)
+    appendText(chunk)
+    if (tw.pending) tw.frame = requestAnimationFrame(pump)
+  }
+  /** Show everything still waiting at once: before a tool step or an error, so the order stays right. */
+  const flushText = () => {
+    const tw = typer.current
+    if (tw.frame) cancelAnimationFrame(tw.frame)
+    tw.frame = 0
+    if (tw.pending) { appendText(tw.pending); tw.pending = '' }
+  }
+  useEffect(() => () => cancelAnimationFrame(typer.current.frame), [])
+
+  useLayoutEffect(() => {
+    const el = body.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [items, busy])
+
+  const send = async (text: string, again = false) => {
+    const t = text.trim()
+    if (!t || busy) return
+    if (!again) setDraft('')
+    setBusy(true)
+    stick.current = true
+    patch(list => (again ? list.filter(i => !(i.kind === 'error' && i.retry === t)) : [...list, { kind: 'me', text: t }]))
+    const controller = new AbortController()
+    abort.current = controller
+    let thought = ''
+    const onEvent = (e: ChatEvent) => {
+      if (e.type === 'text') {
+        setPhase('Đang viết câu trả lời')
+        typer.current.pending += e.text
+        if (!typer.current.frame) typer.current.frame = requestAnimationFrame(pump)
+        return
+      }
+      if (e.type !== 'thinking' && e.type !== 'status' && e.type !== 'sim' && e.type !== 'done') flushText()
+      if (e.type === 'thinking') {
+        // Only a short title shows; the reasoning itself stays out of the chat
+        thought += e.text
+        setPhase(thoughtTitle(thought))
+      }
+      else if (e.type === 'status') { thought = ''; setPhase(e.text) }
+      else if (e.type === 'sim') setSim(e.state)
+      else if (e.type === 'tool') patch(list => [...list, { kind: 'tool', id: e.id, label: e.label, title: e.title, brief: e.brief, progress: '', state: 'run', summary: '' }])
+      else if (e.type === 'tool_progress') patch(list => list.map(i => (i.kind === 'tool' && i.id === e.id ? { ...i, progress: e.text } : i)))
+      else if (e.type === 'tool_done') patch(list => list.map(i => (i.kind === 'tool' && i.id === e.id ? { ...i, state: e.ok ? 'ok' : 'fail', summary: e.summary } : i)))
+      else if (e.type === 'permission') patch(list => [...list, { kind: 'ask', id: e.id, title: e.title, detail: e.detail, state: 'open' }])
+      else if (e.type === 'permission_done') patch(list => list.map(i => (i.kind === 'ask' && i.id === e.id ? { ...i, state: e.allowed ? 'allowed' : 'denied' } : i)))
+      else if (e.type === 'error') patch(list => [...list, { kind: 'error', text: e.message, ...(e.retry ? { retry: t } : {}) }])
+      else if (e.type === 'done') setState(s => (s.kind === 'ok' ? { kind: 'ok', status: { ...s.status, [active]: { ...s.status[active], todayUsd: e.todayUsd, todayTurns: e.todayTurns, todayTokens: e.todayTokens } } } : s))
+    }
+    try {
+      await streamChat(active, memory.chatId, t, share, simMode, where, onEvent, controller.signal)
+    } catch (e) {
+      if (!controller.signal.aborted) patch(list => [...list, { kind: 'error', text: e instanceof Error ? e.message : 'Lỗi khung chat.', retry: t }])
+    } finally {
+      flushText()
+      setBusy(false)
+      setPhase('')
+      abort.current = null
+      fetchStatus().then(setCli, () => undefined)
+    }
+  }
+
+  const answer = (id: string, allow: boolean) => {
+    patch(list => list.map(i => (i.kind === 'ask' && i.id === id ? { ...i, state: allow ? 'allowed' : 'denied' } : i)))
+    answerPermission(id, allow).catch(() => patch(list => [...list, { kind: 'error', text: 'Yêu cầu đã hết hạn.' }]))
+  }
+
+  const newChat = () => {
+    abort.current?.abort()
+    cancelAnimationFrame(typer.current.frame)
+    typer.current = { pending: '', frame: 0 }
+    resetChat(memory.chatId).catch(() => undefined)
+    memory.chatId = crypto.randomUUID()
+    setItems([])
+  }
+
+  const disconnect = async () => {
+    await deleteApiKey(active).catch(() => undefined)
+    setConfirmDelete(false)
+    newChat()
+    refresh()
+  }
+
+  const copySentence = () => {
+    navigator.clipboard?.writeText(SETUP_SENTENCE).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }, () => undefined)
+  }
+
+  const all = state.kind === 'ok' ? state.status : null
+  // The AI in use: the one picked last if it is still connected, else the first connected one
+  const active: AiProvider = all && chosen && all[chosen].connected ? chosen : (all && AI_PROVIDERS.find(p => all[p].connected)) || chosen || 'claude'
+  const status = all ? all[active] : null
+  const progress = busy ? [...items].reverse().find((i): i is Extract<Item, { kind: 'tool' }> => i.kind === 'tool' && i.state === 'run')?.progress ?? '' : ''
+  const name = PROVIDER_INFO[active].name
+  // In debug mode the card follows the pretend state, not the real CLI
+  const shown = sim ?? cli
+  const cliReady = !!shown?.installed && shown.loggedIn && !shown.expired
+
+  // The top-bar button: a dot when an AI is connected, a glow when Webadmin still needs setting up (real CLI, not the pretend one)
+  const realReady = !!cli?.installed && cli.loggedIn && !cli.expired
+  useEffect(() => {
+    setAiFlags({ connected: !!status?.connected, needsSetup: state.kind === 'ok' && cli !== undefined && !realReady })
+  }, [status?.connected, state.kind, cli, realReady])
+
+  const changeSim = (mode: WebadminSim | null) => {
+    newChat()
+    memory.sim = mode
+    setSimMode(mode)
+    setSim(mode ? simStart(mode) : null)
+  }
+
+  const pick = (p: AiProvider) => {
+    if (!all?.[p].connected) { setConnecting(p); return }
+    if (p !== active) { newChat(); setChosen(p); saveProvider(p) }
+  }
+
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    const move = (ev: PointerEvent) => setWidth(clampWidth(window.innerWidth - ev.clientX))
+    const up = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      setWidth(w => { saveWidth(w); return w })
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+  }
+  const nudgeWidth = (e: React.KeyboardEvent) => {
+    const step = e.key === 'ArrowLeft' ? 40 : e.key === 'ArrowRight' ? -40 : 0
+    if (!step) return
+    e.preventDefault()
+    setWidth(w => { const next = clampWidth(w + step); saveWidth(next); return next })
+  }
+
+  const chatReady = !!status?.connected && !settings
+
+  return (
+    <aside id="ai-panel" ref={aside} tabIndex={-1} className={`ai-panel${panel.open ? ' is-open' : ''}`} style={{ '--ai-panel-w': `${width}px` } as React.CSSProperties}
+      aria-label="Trợ lý AI" aria-hidden={!panel.open} onKeyDown={e => { if (e.key === 'Escape' && !connecting) closeAiPanel() }}>
+      <div className="ai-panel-resize" role="separator" aria-orientation="vertical" aria-label="Kéo để đổi độ rộng khung AI" aria-valuenow={width} aria-valuemin={MIN_W} aria-valuemax={maxWidth()}
+        tabIndex={0} onPointerDown={startResize} onKeyDown={nudgeWidth} onDoubleClick={() => { setWidth(defaultWidth()); try { localStorage.removeItem(WIDTH_KEY) } catch { /* nothing saved */ } }} title="Kéo để đổi độ rộng · bấm đúp để về mặc định" />
+
+      <header className="ai-panel-head">
+        {status?.connected ? <Logo p={active} /> : <span className="ai-logo ai-logo-off" aria-hidden="true"><Icon name="sparkle" size={15} /></span>}
+        <b className="ai-grow">Trợ lý AI</b>
+        {status?.connected && <span className="ai-chip ai-chip-ok">{name} · key của bạn</span>}
+        <button type="button" className={`ai-icon-btn${settings ? ' is-on' : ''}`} aria-pressed={settings} aria-label="Cài đặt AI" title="Cài đặt AI" onClick={() => setSettings(v => !v)}><Icon name="settings" size={16} /></button>
+        <button type="button" className="ai-icon-btn" aria-label="Đóng khung AI" title="Đóng (Esc)" onClick={closeAiPanel}><Icon name="close" size={16} /></button>
+      </header>
+
+      {chatReady && (
+        <div className="ai-panel-ctx">
+          <Icon name="sparkle" size={13} />
+          <span className="ai-grow">Đang ở: {where}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={newChat} disabled={!items.length && !busy}>Cuộc trò chuyện mới</button>
+        </div>
+      )}
+
+      {state.kind === 'checking' && <p className="fl-muted ai-panel-pad">Đang kiểm tra…</p>}
+      {state.kind === 'unavailable' && <p className="notice notice-warning ai-panel-pad" role="alert">{state.message}</p>}
+
+      {all && !status?.connected && !settings && (
+        <section className="ai-empty ai-panel-scroll">
+          <Icon name="bot" size={28} />
+          <h2>Chưa kết nối AI nào</h2>
+          <p className="fl-muted">Kết nối một AI bằng API key của bạn để hỏi về feedback, log, mini app ngay tại đây.</p>
+          <AiMenu status={all} onPick={pick} label="Chọn AI" />
+          {draft && <p className="fl-muted ai-note">Kết nối xong, câu "{draft}" đã chờ sẵn trong ô chat.</p>}
+        </section>
+      )}
+
+      {all && settings && (
+        <div className="ai-panel-scroll ai-settings">
+          <b className="ai-settings-title">Cài đặt AI</b>
+          {status?.connected ? (
+            <section className="panel ai-card">
+              <div className="ai-card-head">
+                <Logo p={active} />
+                <div><b>{name} · API key của bạn</b><div className="fl-muted">Key …{status.keyTail} · {status.model}</div></div>
+                <AiMenu status={all} onPick={pick} label="Đổi AI" />
+              </div>
+              <dl className="ai-stats">
+                <div><dt>Hôm nay</dt><dd>{status.todayTurns} lượt hỏi</dd></div>
+                {PROVIDER_INFO[active].showsCost
+                  ? <div><dt>Ước tính chi phí</dt><dd>≈ {usd(status.todayUsd)}</dd></div>
+                  : <div><dt>Token đã dùng</dt><dd>{status.todayTokens.toLocaleString('vi-VN')}</dd></div>}
+              </dl>
+              <div className="ai-actions">
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setConnecting(active)}>Đổi key</button>
+                <a className="btn btn-outline btn-sm" href={PROVIDER_INFO[active].usageUrl} target="_blank" rel="noopener noreferrer">{PROVIDER_INFO[active].usageLabel} <Icon name="external" size={13} /></a>
+                {!confirmDelete
+                  ? <button type="button" className="btn btn-ghost btn-sm ai-danger" onClick={() => setConfirmDelete(true)}>Ngắt và xoá key</button>
+                  : <span className="ai-confirm">Xoá key khỏi máy này? <button type="button" className="btn btn-sm ai-danger-solid" onClick={disconnect}>Xoá</button><button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmDelete(false)}>Huỷ</button></span>}
+              </div>
+              <p className="fl-muted ai-note">{PROVIDER_INFO[active].cardNote}</p>
+            </section>
+          ) : (
+            <section className="panel ai-card">
+              <div className="ai-card-head"><span className="ai-logo ai-logo-off" aria-hidden="true"><Icon name="sparkle" size={15} /></span><div><b>Chưa kết nối AI nào</b></div><AiMenu status={all} onPick={pick} label="Chọn AI" /></div>
+            </section>
+          )}
+
+          <section className={`panel ai-card${cliReady ? '' : ' ai-card-focus'}`}>
+            <div className="ai-card-head">
+              <span className={`ai-dot${cliReady ? ' is-ok' : ''}`} aria-hidden="true">{cliReady ? '✓' : '!'}</span>
+              <div><b>{cliReady ? 'Webadmin đã tích hợp' : 'Tích hợp Webadmin: chỉ cần 1 câu'}</b>
+                <div className="fl-muted">{sim && '(giả lập) '}{shown === undefined ? 'Đang kiểm tra…' : !shown?.installed ? 'Chưa cài Webadmin CLI' : !shown.loggedIn ? 'Chưa đăng nhập Webadmin' : shown.expired ? 'Phiên Webadmin đã hết hạn' : `Đã đăng nhập · ${shown.env ?? ''}`}</div></div>
+            </div>
+            {!cliReady && (
+              <>
+                <pre className="ai-sentence">{SETUP_SENTENCE}</pre>
+                <div className="ai-actions">
+                  <button type="button" className="btn btn-outline btn-sm" onClick={copySentence}>{copied ? 'Đã chép' : 'Chép'}</button>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={busy || !status?.connected} onClick={() => { setSettings(false); send(SETUP_SENTENCE) }}>Gửi vào chat →</button>
+                </div>
+                <p className="fl-muted ai-note">AI tự kiểm tra, cài CLI, mở trang đăng nhập SSO. Việc nào chạy lệnh trên máy, AI hỏi bạn Cho phép trước.</p>
+              </>
+            )}
+            {import.meta.env.DEV && (
+              <label className="ai-sim">
+                <span>Debug · giả lập</span>
+                <select value={simMode ?? ''} onChange={e => changeSim((e.target.value || null) as WebadminSim | null)} disabled={busy}>
+                  <option value="">Tắt (dùng Webadmin thật)</option>
+                  {WEBADMIN_SIMS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+                </select>
+              </label>
+            )}
+            {sim && <p className="fl-muted ai-note">Đang giả lập: AI thấy Webadmin như chưa thiết lập. Bấm Cho phép cũng không chạy lệnh thật. Xong bước thiết lập, AI đọc dữ liệu thật.</p>}
+          </section>
+
+          <section className="panel ai-card">
+            <label className="ai-toggle">
+              <input type="checkbox" checked={share} onChange={e => { setShare(e.target.checked); saveShareUserText(e.target.checked) }} />
+              <span><b>Cho AI đọc nội dung người dùng viết</b><small className="fl-muted">Đã che số điện thoại, token… Tắt thì AI chỉ thấy con số, mã lỗi, luồng màn hình. Ảnh chụp và file log thô không bao giờ gửi.</small></span>
+            </label>
+          </section>
+          {status?.connected && <button type="button" className="btn btn-outline btn-sm ai-settings-back" onClick={() => setSettings(false)}>← Quay lại chat</button>}
+        </div>
+      )}
+
+      {chatReady && (
+        <>
+          <div className="ai-chat-body ai-panel-scroll" aria-live="polite" ref={body}
+            onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}>
+            {!items.length && (
+              <div className="ai-chat-empty">
+                <p className="fl-muted">Thử hỏi:</p>
+                {['Hôm nay team của tôi có lỗi gì nhiều nhất?', 'Tóm tắt feedback người dùng viết hôm nay của app platform', 'travel 7 ngày qua có màn nào gắn block của 2 refID?'].map(q => (
+                  <button key={q} type="button" className="ai-suggest" onClick={() => send(q)} disabled={busy}>{q}</button>
+                ))}
+              </div>
+            )}
+            {items.map((item, i) => {
+              if (item.kind === 'tool') {
+                // One line per run of steps: drawn at its first step, skipped for the rest
+                if (items[i - 1]?.kind === 'tool') return null
+                let end = i
+                while (items[end + 1]?.kind === 'tool') end++
+                const steps = items.slice(i, end + 1) as Array<Extract<Item, { kind: 'tool' }>>
+                return <StepGroup key={i} steps={steps} live={busy && end === items.length - 1} />
+              }
+              if (item.kind === 'me') return <div key={i} className="ai-msg-me">{item.text}</div>
+              if (item.kind === 'ai') return <AiText key={i} text={item.text} live={busy && i === items.length - 1} />
+              if (item.kind === 'error') return (
+                <div key={i} className="ai-msg-error" role="alert">
+                  <span>{item.text}</span>
+                  {item.retry && i === items.length - 1 && <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => send(item.retry!, true)}>Thử lại</button>}
+                </div>
+              )
+              return (
+                <div key={i} className={`ai-ask is-${item.state}`} role="group" aria-label={item.title}>
+                  <b>{item.title}</b>
+                  {item.detail && <span className="fl-muted">{item.detail}</span>}
+                  {item.state === 'open'
+                    ? <div className="ai-actions"><button type="button" className="btn btn-primary btn-sm" onClick={() => answer(item.id, true)}>Cho phép</button><button type="button" className="btn btn-outline btn-sm" onClick={() => answer(item.id, false)}>Từ chối</button></div>
+                    : <span className="fl-muted">{item.state === 'allowed' ? 'Đã cho phép' : 'Đã từ chối'}</span>}
+                </div>
+              )
+            })}
+            {busy && <p className="ai-thinking" role="status"><span className="ai-pulse" aria-hidden="true" />{name} · {phase || 'Đang bắt đầu'}{progress ? ` · ${progress}` : ''}… <span className="fl-muted">{seconds}s</span></p>}
+          </div>
+          {!cliReady && !busy && !items.length && draft !== SETUP_SENTENCE && (
+            <button type="button" className="ai-panel-setup" onClick={() => setDraft(SETUP_SENTENCE)}>
+              <Icon name="sparkle" size={16} /><span><b>Webadmin chưa tích hợp</b><small>Bấm để điền câu thiết lập, rồi Gửi: AI làm giúp bạn.</small></span>
+            </button>
+          )}
+          <form className="ai-chat-foot" onSubmit={e => { e.preventDefault(); send(draft) }}>
+            <textarea ref={input} value={draft} rows={2} placeholder={`Hỏi ${name} về feedback, log, mini app…`} aria-label={`Tin nhắn cho ${name}`} disabled={busy}
+              onChange={e => setDraft(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft) } }} />
+            {busy
+              ? <button type="button" className="btn btn-outline" onClick={() => abort.current?.abort()}>Dừng</button>
+              : <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>Gửi</button>}
+          </form>
+        </>
+      )}
+
+      {connecting && <ConnectDialog provider={connecting} onClose={() => setConnecting(null)} onConnected={() => { newChat(); setChosen(connecting); saveProvider(connecting); setConnecting(null); setSettings(false); refresh() }} />}
+    </aside>
+  )
+}
+
+function ConnectDialog({ provider, onClose, onConnected }: { provider: AiProvider, onClose: () => void, onConnected: () => void }) {
+  const info = PROVIDER_INFO[provider]
+  const ref = useRef<HTMLDialogElement>(null)
+  const [opened, setOpened] = useState(false)
+  const [key, setKey] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => { ref.current?.showModal() }, [])
+
+  const openConsole = () => {
+    window.open(info.keysUrl, '_blank', 'noopener,noreferrer')
+    setOpened(true)
+  }
+  const paste = () => {
+    navigator.clipboard?.readText().then(t => setKey(t.trim()), () => setError('Trình duyệt không cho đọc clipboard: bấm vào ô rồi Cmd+V.'))
+  }
+  const save = async () => {
+    setSaving(true)
+    setError('')
+    try {
+      await saveApiKey(provider, key)
+      setKey('')
+      onConnected()
+    } catch (e) {
+      setError(e instanceof AiError || e instanceof Error ? e.message : 'Không lưu được key.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <dialog ref={ref} className="ai-dialog" aria-labelledby="ai-dialog-title" onClose={onClose} onCancel={onClose}>
+      <div className="ai-dialog-head">
+        <Logo p={provider} />
+        <h2 id="ai-dialog-title">Kết nối {info.name}</h2>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Đóng">✕</button>
+      </div>
+      <ol className="ai-steps">
+        <li className={opened ? 'is-done' : ''}>
+          <b>Tạo API key trên {info.keysSite}</b>
+          <span className="fl-muted">{info.keyHelp}</span>
+          <button type="button" className={`btn btn-sm ${opened ? 'btn-outline' : 'btn-primary'}`} onClick={openConsole}>Mở {info.keysSite} <Icon name="external" size={13} /></button>
+        </li>
+        <li>
+          <b>Quay lại đây, dán key</b>
+          <div className="ai-key-row">
+            <input type="password" value={key} onChange={e => setKey(e.target.value)} placeholder={info.placeholder} aria-label="API key" autoComplete="off" spellCheck={false} />
+            <button type="button" className="btn btn-outline btn-sm" onClick={paste}>Dán</button>
+          </div>
+          <span className="fl-muted">App Hub thử key ngay, rồi lưu trong Keychain của máy này. Không gửi lên server, không hiện lại.</span>
+        </li>
+      </ol>
+      {error && <p className="ai-msg-error" role="alert">{error}</p>}
+      <p className={info.dialogNoteWarn ? 'notice notice-warning ai-note' : 'fl-muted ai-note'}>{info.dialogNote}</p>
+      <div className="ai-dialog-foot">
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Huỷ</button>
+        <button type="button" className="btn btn-primary" disabled={!key.trim() || saving} onClick={save}>{saving ? 'Đang thử key…' : 'Kết nối'}</button>
+      </div>
+    </dialog>
+  )
+}

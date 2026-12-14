@@ -17,6 +17,7 @@
     "test": "tsx --test tests/*.test.ts tests/sdui-preview/*.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@milkdown/core": "^7.23.0",
     "@milkdown/ctx": "^7.23.0",
     "@milkdown/plugin-history": "^7.23.0",

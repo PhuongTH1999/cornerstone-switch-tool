@@ -1,4 +1,5 @@
 import RequestFeedback from './components/RequestFeedback'
+import { useEffect } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import LoginPage from './pages/LoginPage'
@@ -19,11 +20,22 @@ import CnsLogPage from './pages/miniapp/CnsLogPage'
 import DebugPage from './pages/miniapp/DebugPage'
 import MiniappHomePage from './pages/miniapp/MiniappHomePage'
 import ScanPage from './pages/miniapp/ScanPage'
+import AiPanel from './components/ai/AiPanel'
+import { openAiPanel } from './lib/ai/panel'
+import { SETUP_SENTENCE } from './lib/ai/aiRules'
 
 /** Old Cornerstone URLs (/docs?doc=…, /tools, /dev-tools) keep working: same page, query and hash under /cornerstone. */
 function RedirectKeepQuery({ to }: { to: string }) {
   const { search, hash } = useLocation()
   return <Navigate to={`${to}${search}${hash}`} replace />
+}
+
+/** The old Kết nối AI page: the AI now lives in the panel, so open it there (with the setup sentence for ?setup=1). */
+function OpenAiPanel() {
+  const { search } = useLocation()
+  const setup = new URLSearchParams(search).get('setup') === '1'
+  useEffect(() => { openAiPanel(setup ? { draft: SETUP_SENTENCE } : {}) }, [setup])
+  return <Navigate to="/miniapp" replace />
 }
 
 function MovedTo({ base }: { base: string }) {
@@ -32,7 +44,7 @@ function MovedTo({ base }: { base: string }) {
 }
 
 function AppContent() {
-  const { isLoading } = useAuth()
+  const { isLoading, isAuthenticated } = useAuth()
 
   if (isLoading) {
     return (
@@ -46,6 +58,7 @@ function AppContent() {
   }
 
   return (
+    <>
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<ProtectedRoute><Layout><HomePage /></Layout></ProtectedRoute>} />
@@ -63,6 +76,7 @@ function AppContent() {
           <Route index element={<MiniappHomePage />} />
           <Route path="feedback" element={<FeedbackLogPage />} />
           <Route path="scan" element={<ScanPage />} />
+          <Route path="ai" element={<OpenAiPanel />} />
           <Route path="feedback/log" element={<LogViewerPage />} />
           <Route path="feedback/cornerstone" element={<CnsLogPage />} />
           <Route path="debug" element={<DebugPage />} />
@@ -81,6 +95,9 @@ function AppContent() {
       <Route path="/admin" element={<Navigate to="/members" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    {/* One AI panel for every page: it stays mounted, so the chat keeps going while you move around */}
+    {isAuthenticated && <AiPanel />}
+    </>
   )
 }
 

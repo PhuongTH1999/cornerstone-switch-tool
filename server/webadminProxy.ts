@@ -24,7 +24,7 @@ const BIN = 'webadmin'
 const CLI_TIMEOUT_MS = 45_000
 const LOG_TIMEOUT_MS = 60_000
 
-interface CliRun { stdout: string, stderr: string, missing: boolean }
+export interface CliRun { stdout: string, stderr: string, missing: boolean }
 
 function runCli(args: string[]): Promise<CliRun> {
   return new Promise(resolve => {
@@ -185,21 +185,25 @@ function send(response: ServerResponse, status: number, body: unknown): void {
 }
 const sendError = (response: ServerResponse, e: ProxyError) => send(response, e.status, { success: false, error: e.error, message: e.message })
 
-async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-  const blocked = checkLocalRequest(request.method ?? '', request.headers)
-  if (blocked) return sendError(response, blocked)
-  const url = new URL(request.url ?? '/', 'http://localhost')
-  const route = url.pathname.replace(/\/+$/, '') || '/'
+export interface RouteResult { status: number, body: unknown }
+const reply = (status: number, body: unknown): RouteResult => ({ status, body })
+const replyError = (e: ProxyError): RouteResult => ({ status: e.status, body: { success: false, error: e.error, message: e.message } })
 
+/**
+ * One proxy route, without HTTP: the page reaches it through handle(), the local AI tools call it directly.
+ * Never throws: failures come back as an error body.
+ */
+export async function webadminRoute(route: string, params: URLSearchParams): Promise<RouteResult> {
+  const url = { searchParams: params }
   try {
     if (route === '/status') {
       const status = await serial(readStatus)
-      return send(response, 200, { success: true, ...status })
+      return reply(200, { success: true, ...status })
     }
     if (route === '/feedback') {
       const q = parseListQuery(url.searchParams)
-      if (!q.ok) return sendError(response, q)
-      if (!q.teams.length && !q.kind && !q.apps.length) return send(response, 200, { success: true, env: q.env, ...projectList(await runInEnv(q.env, q.args)) })
+      if (!q.ok) return replyError(q)
+      if (!q.teams.length && !q.kind && !q.apps.length) return reply(200, { success: true, env: q.env, ...projectList(await runInEnv(q.env, q.args)) })
       // The CLI filters one appId at a time and has no "written by a person": read the matching rows, filter and page here.
       // A few apps: ask the CLI for each (both id spellings), so a long range stays whole; more: one read of the range
       const apps = await appsOfTeams(q.env, q.teams)
@@ -219,20 +223,20 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
       }
       const rows = all.rows.filter(row => (!apps || inTeam(apps)(row)) && (!picked || picked.has(appKey(row.miniAppId))) && (!q.kind || (q.kind === 'auto') === isAutoError(row)))
       const start = (q.page - 1) * q.limit
-      return send(response, 200, { success: true, env: q.env, total: rows.length, page: q.page, pageSize: q.limit, rows: rows.slice(start, start + q.limit), partial: !all.complete })
+      return reply(200, { success: true, env: q.env, total: rows.length, page: q.page, pageSize: q.limit, rows: rows.slice(start, start + q.limit), partial: !all.complete })
     }
     if (route === '/teams') {
       const all = await readTeams()
-      if (!all) return sendError(response, MISSING)
+      if (!all) return replyError(MISSING)
       const teams = all.filter(t => t.key !== ALL_APPS_TEAM)
-      return send(response, 200, { success: true, teams })
+      return reply(200, { success: true, teams })
     }
     if (route === '/stats') {
       // Counts on this machine; only totals go to the browser, never the feedback rows.
       const q = parseRange(url.searchParams)
-      if (!q.ok) return sendError(response, q)
+      if (!q.ok) return replyError(q)
       const teams = parseTeamList(url.searchParams.get('teams'))
-      if (!teams) return sendError(response, { status: 400, error: 'team_invalid', message: 'Cell team không hợp lệ.' })
+      if (!teams) return replyError({ status: 400, error: 'team_invalid', message: 'Cell team không hợp lệ.' })
       const span = q.to - q.from
       const fresh = url.searchParams.get('fresh') === '1'
       const current = await readAll(q.env, q.from, q.to, [], fresh)
@@ -240,36 +244,36 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
       if (!apps) {
         // The same length of time just before, for "hôm qua 463"
         const previous = projectList(await runInEnv(q.env, statsArgs(q.from - span, q.from, 1, 1)))
-        return send(response, 200, { success: true, env: q.env, teams, total: current.total, previousTotal: previous.total, partial: !current.complete, ...summarize(current.rows) })
+        return reply(200, { success: true, env: q.env, teams, total: current.total, previousTotal: previous.total, partial: !current.complete, ...summarize(current.rows) })
       }
       const rows = current.rows.filter(inTeam(apps))
       const previous = await readAll(q.env, q.from - span, q.from, [], fresh)
-      return send(response, 200, {
+      return reply(200, {
         success: true, env: q.env, teams, teamApps: apps.size, total: rows.length, previousTotal: previous.rows.filter(inTeam(apps)).length,
         partial: !current.complete || !previous.complete, ...summarize(rows),
       })
     }
     if (route === '/log') {
       const q = parseLogQuery(url.searchParams)
-      if (!q.ok) return sendError(response, q)
+      if (!q.ok) return replyError(q)
       const json = await runInEnv(q.env, q.args)
       const detail = projectDetail(json)
       const logUrl = pickLogUrl(json)
-      if (!logUrl) return sendError(response, { status: 404, error: 'no_log', message: detail.logCount ? 'Link log không thuộc CDN momocdn.net nên không tải.' : 'Feedback này không có file log.' })
+      if (!logUrl) return replyError({ status: 404, error: 'no_log', message: detail.logCount ? 'Link log không thuộc CDN momocdn.net nên không tải.' : 'Feedback này không có file log.' })
       const text = await fetchLog(logUrl)
-      return send(response, 200, { success: true, env: q.env, detail, fileName: logFileName(q.autoId, logUrl), size: Buffer.byteLength(text), text })
+      return reply(200, { success: true, env: q.env, detail, fileName: logFileName(q.autoId, logUrl), size: Buffer.byteLength(text), text })
     }
     if (route === '/apps') {
       // Every mini app with its team, plus the user's own teams (names, icons) to put first: the Quét log picker
       const env = parseEnv(url.searchParams.get('env'))
-      if (!env) return sendError(response, { status: 400, error: 'env_invalid', message: 'Môi trường phải là uat, staging hoặc production.' })
+      if (!env) return replyError({ status: 400, error: 'env_invalid', message: 'Môi trường phải là uat, staging hoặc production.' })
       const teams = (await readTeams())?.filter(t => t.key !== ALL_APPS_TEAM) ?? []
-      return send(response, 200, { success: true, teams, apps: await allApps(env) })
+      return reply(200, { success: true, teams, apps: await allApps(env) })
     }
     if (route === '/scan/list') {
       // autoIds only (newest first): the browser then scans them one by one through /scan/log
       const q = parseScanList(url.searchParams)
-      if (!q.ok) return sendError(response, q)
+      if (!q.ok) return replyError(q)
       // One read of the whole range (cached 2 min) serves any number of apps; a range too big to read whole
       // falls back to asking for each app (both id spellings)
       const byApp = new Map<string, Map<string, FeedbackRow>>(q.apps.map(k => [k, new Map()]))
@@ -290,27 +294,48 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
         const sorted = [...byApp.get(key)!.values()].sort((a, b) => b.time.localeCompare(a.time))
         return { key, total: sorted.length, autoIds: sorted.slice(0, SCAN_MAX_LOGS_PER_APP).map(r => r.autoId) }
       })
-      return send(response, 200, { success: true, env: q.env, apps, partial })
+      return reply(200, { success: true, env: q.env, apps, partial })
     }
     if (route === '/scan/log') {
       // The log is read here and reduced to ids (refID, blockID, trigger label): no log text or user text leaves
       const q = parseLogQuery(url.searchParams)
-      if (!q.ok) return sendError(response, q)
+      if (!q.ok) return replyError(q)
       const json = await runInEnv(q.env, q.args)
       const detail = projectDetail(json)
       const logUrl = pickLogUrl(json)
-      if (!logUrl) return sendError(response, { status: 404, error: 'no_log', message: 'Feedback này không có file log.' })
+      if (!logUrl) return replyError({ status: 404, error: 'no_log', message: 'Feedback này không có file log.' })
       const parsed = parseLog(await fetchLog(logUrl))
       const cns = parsed.entries.length ? analyzeCornerstone(parsed, analyzeLog(parsed).appNames) : null
       const result: ScanLogResult = { autoId: q.autoId, feedbackApp: detail.miniAppId, mounts: cns?.mounts.length ?? 0, groups: cns ? multiRefGroups(cns) : [] }
-      return send(response, 200, { success: true, ...result })
+      return reply(200, { success: true, ...result })
     }
-    return sendError(response, { status: 404, error: 'not_found', message: 'Không có đường dẫn này.' })
+    return replyError({ status: 404, error: 'not_found', message: 'Không có đường dẫn này.' })
   } catch (err) {
-    if (err instanceof ProxyFailure) return sendError(response, err.info)
-    return sendError(response, { status: 500, error: 'proxy_error', message: 'Lỗi proxy Webadmin.' })
+    if (err instanceof ProxyFailure) return replyError(err.info)
+    return replyError({ status: 500, error: 'proxy_error', message: 'Lỗi proxy Webadmin.' })
   }
 }
+
+async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const blocked = checkLocalRequest(request.method ?? '', request.headers)
+  if (blocked) return sendError(response, blocked)
+  const url = new URL(request.url ?? '/', 'http://localhost')
+  const result = await webadminRoute(url.pathname.replace(/\/+$/, '') || '/', url.searchParams)
+  send(response, result.status, result.body)
+}
+
+/** Runs `webadmin <args>` (login, install check…) for the local AI tools, after the person allowed it. */
+export async function runWebadmin(args: string[], timeoutMs = CLI_TIMEOUT_MS): Promise<CliRun> {
+  return new Promise(resolve => {
+    execFile(BIN, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } }, (error, stdout, stderr) => {
+      const missing = (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
+      resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') + (error && !missing && !stderr ? `\n✖ ${error.message}` : ''), missing })
+    })
+  })
+}
+
+/** Status of the CLI on this machine (installed, logged in, environment). */
+export const webadminStatus = (): Promise<CliStatus> => serial(readStatus)
 
 export function webadminProxy(): Plugin {
   // A hook must not return a function: Vite treats it as a middleware that runs after its own.

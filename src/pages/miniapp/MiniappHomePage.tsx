@@ -4,6 +4,7 @@ import Icon, { type IconName } from '../../components/Icon'
 import { FILE_IMPORT, useFilePicker } from '../../components/miniapp/LogImport'
 import TeamPicker from '../../components/miniapp/TeamPicker'
 import RangePicker from '../../components/miniapp/RangePicker'
+import AiSetupHint from '../../components/miniapp/AiSetupHint'
 import { useFeedbackLog } from '../../context/FeedbackLogContext'
 import { shortAppId } from '../../lib/feedbackLog/analyze'
 import { debugApi, type DebugSession } from '../../lib/miniappDebug/api'
@@ -163,13 +164,16 @@ export default function MiniappHomePage() {
 /** Why there are no numbers, when there are none */
 function CliNotice({ cli, onRetry }: { cli: CliState, onRetry: () => void }) {
   if (cli.kind === 'checking') return <p className="mh-note" role="status">Đang kiểm tra Webadmin CLI trên máy bạn…</p>
-  if (cli.kind === 'web') return <p className="notice">Số liệu feedback chỉ có khi chạy App Hub trên máy bạn (<code>yarn dev</code>) và đã cài Webadmin CLI. Ở đây vẫn dùng được các lối tắt bên dưới.</p>
-  if (cli.kind === 'missing') return <p className="notice">Chưa cài Webadmin CLI nên chưa có số liệu feedback. <Link to="/miniapp/feedback">Xem cách cài ở Log feedback</Link>.</p>
+  if (cli.kind === 'web') return <><p className="notice">Số liệu feedback chỉ có khi chạy App Hub trên máy bạn (<code>yarn dev</code>) và đã cài Webadmin CLI. Ở đây vẫn dùng được các lối tắt bên dưới.</p><AiSetupHint web /></>
+  if (cli.kind === 'missing') return <><p className="notice">Chưa cài Webadmin CLI nên chưa có số liệu feedback. <Link to="/miniapp/feedback">Hoặc tự cài theo hướng dẫn ở Log feedback</Link>.</p><AiSetupHint /></>
   if (cli.kind === 'login') return (
-    <div className="notice notice-warning mh-login" role="alert">
-      <span><strong>Cần đăng nhập Webadmin.</strong> Chạy <code>webadmin login</code> trong terminal, xong bấm Thử lại.</span>
-      <button type="button" className="btn btn-outline btn-sm" onClick={onRetry}>Thử lại</button>
-    </div>
+    <>
+      <div className="notice notice-warning mh-login" role="alert">
+        <span><strong>Cần đăng nhập Webadmin.</strong> Chạy <code>webadmin login</code> trong terminal, xong bấm Thử lại.</span>
+        <button type="button" className="btn btn-outline btn-sm" onClick={onRetry}>Thử lại</button>
+      </div>
+      <AiSetupHint />
+    </>
   )
   if (cli.kind === 'error') return (
     <div className="notice notice-danger mh-login" role="alert">

@@ -1,0 +1,76 @@
+// Trợ lý AI: one panel on the right for all of App Hub, under the top bar.
+// The page stays usable beside it; the width is set by dragging its left edge.
+.ai-panel {
+  position: fixed;
+  top: calc(var(--topbar-height) + 1px);
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--ai-panel-w, 560px), 100vw);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: -18px 0 44px rgb(0 0 0 / 0.16);
+  transform: translateX(104%);
+  visibility: hidden;
+  transition: transform 0.22s ease, visibility 0s linear 0.22s;
+  &:focus { outline: none; }
+  &.is-open { transform: none; visibility: visible; transition: transform 0.22s ease; }
+
+  .ai-chat-body { flex: 1; min-height: 0; }
+  .ai-chat-foot textarea { flex: 1; min-height: 44px; max-height: 40vh; resize: vertical; }
+  .ai-msg-ai { max-width: 100%; }
+  .ai-msg-me { max-width: 88%; }
+  .ai-empty { margin: auto 0; padding: var(--space-6) var(--space-5); border: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .ai-panel, .ai-panel.is-open { transition: none; } }
+
+.ai-panel-resize {
+  position: absolute; top: 0; bottom: 0; left: -4px; z-index: 1; width: 8px; cursor: col-resize; touch-action: none;
+  &::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background 0.15s; }
+  &:hover::after, &:focus-visible::after, &:active::after { background: var(--primary); }
+  &:focus-visible { outline: none; }
+}
+@media (max-width: 640px) { .ai-panel-resize { display: none; } }
+
+.ai-panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+.ai-panel-ctx { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: var(--text-xs);
+  > svg { color: var(--primary); }
+}
+.ai-panel-pad { margin: var(--space-3) var(--space-4) 0; }
+.ai-panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.ai-icon-btn { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-muted); cursor: pointer;
+  &:hover { background: var(--bg-secondary); color: var(--text); }
+  &.is-on { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+}
+.ai-logo-off { background: var(--bg-secondary); color: var(--text-muted); }
+.ai-settings { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
+.ai-settings-title { font-size: var(--text-sm); }
+.ai-settings-back { align-self: flex-start; }
+
+// Webadmin not set up yet: one bold line above the message box that fills in the setup sentence
+.ai-panel-setup { display: flex; align-items: center; gap: 10px; margin: 0 12px 8px; padding: 10px 12px; border: 0; border-radius: 12px; color: #fff; text-align: left; font: inherit; cursor: pointer;
+  background: linear-gradient(120deg, var(--primary), color-mix(in srgb, var(--primary) 65%, #ff6fae));
+  span { display: flex; flex-direction: column; font-size: var(--text-sm); }
+  small { color: rgb(255 255 255 / 0.88); font-size: var(--text-xs); }
+  &:focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 40%, transparent); outline-offset: 2px; }
+}
+
+// The top-bar button
+.navbar-ai-btn {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text);
+  font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s, color 0.15s;
+  > svg { color: var(--primary); }
+  &:hover { border-color: color-mix(in srgb, var(--primary) 50%, var(--border)); }
+  &.is-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+  &.is-need { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); animation: ai-need 1.8s ease-in-out infinite; }
+}
+.navbar-ai-dot { position: absolute; top: 3px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: #2fa866; box-shadow: 0 0 0 2px var(--surface); }
+.navbar-ai-bang { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #e5484d; color: #fff; font-size: 10px; font-weight: 800; box-shadow: 0 0 0 2px var(--surface); }
+@keyframes ai-need {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent); }
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--primary) 8%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .navbar-ai-btn.is-need { animation: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 20%, transparent); } }

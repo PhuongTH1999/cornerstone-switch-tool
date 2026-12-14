@@ -8,6 +8,7 @@ import type { CnsMountState } from '../../lib/feedbackLog/cornerstone'
 import Icon from '../../components/Icon'
 import AppPicker, { type AppCatalog } from '../../components/miniapp/AppPicker'
 import RangePicker from '../../components/miniapp/RangePicker'
+import AiSetupHint from '../../components/miniapp/AiSetupHint'
 import '../../styles/miniapp.scss'
 
 /** Before the first log is timed: about this long per log (download ~2 MB + read) */
@@ -184,6 +185,7 @@ export default function ScanPage() {
           <button type="button" className="btn btn-outline btn-sm" onClick={() => void check()}>Thử lại</button>
         </div>
       )}
+      {(cli.kind === 'web' || cli.kind === 'missing' || cli.kind === 'login') && <AiSetupHint web={cli.kind === 'web'} />}
 
       {cli.kind === 'ok' && env && (
         <>
