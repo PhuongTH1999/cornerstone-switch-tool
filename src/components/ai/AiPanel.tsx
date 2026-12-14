@@ -5,8 +5,10 @@ import remarkGfm from 'remark-gfm'
 import Icon from '../Icon'
 import { AI_PROVIDERS, PROVIDER_INFO, SETUP_SENTENCE, WEBADMIN_SIMS, simStart, type AiProvider, type ChatEvent, type SimState, type WebadminSim } from '../../lib/ai/aiRules'
 import {
-  AiError, answerPermission, deleteApiKey, fetchAiStatus, resetChat, saveApiKey, saveProvider, saveShareUserText, savedProvider, savedShareUserText, streamChat, type AiStatus,
+  AiError, answerPermission, deleteApiKey, fetchAiStatus, fetchTeamStatus, resetChat, saveApiKey, saveProvider, saveShareUserText, saveTeamProvider, savedProvider, savedShareUserText, savedTeamProvider,
+  streamChat, streamTeamChat, type AiStatus, type TeamStatus,
 } from '../../lib/ai/client'
+import { TEAM_PROVIDER_NAME, TEAM_PROVIDER_NOTE, type TeamProvider, type TeamTurn } from '../../lib/ai/teamRules'
 import { fetchStatus } from '../../lib/webadmin/client'
 import type { CliStatus } from '../../lib/webadmin/feedbackProxy'
 import { closeAiPanel, pageLabel, setAiFlags, toggleAiPanel, useAiPanel } from '../../lib/ai/panel'
@@ -79,6 +81,15 @@ function takeChunk(pending: string): string {
 }
 
 type StatusState = { kind: 'checking' } | { kind: 'unavailable', message: string } | { kind: 'ok', status: AiStatus }
+/** The deployed site has no local proxy: it uses the team AI on the server instead (idle = not needed, a local proxy answered). */
+type TeamState = { kind: 'idle' } | { kind: 'checking' } | { kind: 'error', message: string } | { kind: 'ok', status: TeamStatus }
+
+const TEAM_LOGO: Record<TeamProvider, string> = { minimax: 'M', gemini: 'G', momo: 'Mo' }
+const TeamLogo = ({ p }: { p: TeamProvider }) => <span className={`ai-logo ai-logo-${p}`} aria-hidden="true">{TEAM_LOGO[p]}</span>
+
+const LOCAL_SUGGESTIONS = ['Hôm nay team của tôi có lỗi gì nhiều nhất?', 'Tóm tắt feedback người dùng viết hôm nay của app platform', 'travel 7 ngày qua có màn nào gắn block của 2 refID?']
+// The web build cannot read Webadmin yet: things that work on text the person pastes
+const TEAM_SUGGESTIONS = ['Giải thích đoạn log lỗi tôi dán vào', 'Viết giúp tôi mô tả lỗi để gửi team phụ trách', 'App Hub có những công cụ gì?']
 
 const Logo = ({ p }: { p: AiProvider }) => <span className={`ai-logo ai-logo-${p}`} aria-hidden="true">{PROVIDER_INFO[p].logo}</span>
 
@@ -151,8 +162,22 @@ export default function AiPanel() {
   // Follow new text only while the person is at the bottom; scrolling up to read stops it
   const stick = useRef(true)
 
+  const [team, setTeam] = useState<TeamState>({ kind: 'idle' })
+  const [teamChoice, setTeamChoice] = useState<TeamProvider | null>(savedTeamProvider)
+
+  // Only the newest check counts: an older one that answers late must not overwrite it
+  const checkSeq = useRef(0)
   const refresh = useCallback(() => {
-    fetchAiStatus().then(status => setState({ kind: 'ok', status }), (e: unknown) => setState({ kind: 'unavailable', message: e instanceof Error ? e.message : 'Không gọi được proxy AI.' }))
+    const seq = ++checkSeq.current
+    fetchAiStatus().then(status => { if (seq !== checkSeq.current) return; setState({ kind: 'ok', status }); setTeam({ kind: 'idle' }) }, (e: unknown) => {
+      if (seq !== checkSeq.current) return
+      setState({ kind: 'unavailable', message: e instanceof Error ? e.message : 'Không gọi được proxy AI.' })
+      // No local proxy (the deployed site): use the team AI on the server
+      if (e instanceof AiError && e.code === 'unavailable') {
+        setTeam(t => (t.kind === 'ok' ? t : { kind: 'checking' }))
+        fetchTeamStatus().then(status => { if (seq === checkSeq.current) setTeam({ kind: 'ok', status }) }, (err: unknown) => { if (seq === checkSeq.current) setTeam({ kind: 'error', message: err instanceof Error ? err.message : 'Không gọi được AI của team.' }) })
+      }
+    })
     fetchStatus().then(setCli, () => setCli(null))
   }, [])
   useEffect(refresh, [refresh])
@@ -262,7 +287,13 @@ export default function AiPanel() {
       else if (e.type === 'done') setState(s => (s.kind === 'ok' ? { kind: 'ok', status: { ...s.status, [active]: { ...s.status[active], todayUsd: e.todayUsd, todayTurns: e.todayTurns, todayTokens: e.todayTokens } } } : s))
     }
     try {
-      await streamChat(active, memory.chatId, t, share, simMode, where, onEvent, controller.signal)
+      if (teamMode && teamActive) {
+        // The server keeps nothing: send the conversation so far (text only), with this question last
+        const history: TeamTurn[] = items.filter((i): i is Extract<Item, { kind: 'me' | 'ai' }> => i.kind === 'me' || i.kind === 'ai')
+          .map(i => ({ role: i.kind === 'me' ? 'user' : 'assistant', text: i.text }))
+        await streamTeamChat(teamActive, again ? history : [...history, { role: 'user', text: t }], where, onEvent, controller.signal)
+      }
+      else await streamChat(active, memory.chatId, t, share, simMode, where, onEvent, controller.signal)
     } catch (e) {
       if (!controller.signal.aborted) patch(list => [...list, { kind: 'error', text: e instanceof Error ? e.message : 'Lỗi khung chat.', retry: t }])
     } finally {
@@ -304,7 +335,11 @@ export default function AiPanel() {
   const active: AiProvider = all && chosen && all[chosen].connected ? chosen : (all && AI_PROVIDERS.find(p => all[p].connected)) || chosen || 'claude'
   const status = all ? all[active] : null
   const progress = busy ? [...items].reverse().find((i): i is Extract<Item, { kind: 'tool' }> => i.kind === 'tool' && i.state === 'run')?.progress ?? '' : ''
-  const name = PROVIDER_INFO[active].name
+  const teamMode = state.kind === 'unavailable' && team.kind !== 'idle'
+  const teamStatus = team.kind === 'ok' ? team.status : null
+  const teamProviders = teamStatus?.allowed ? teamStatus.providers : []
+  const teamActive: TeamProvider | null = teamProviders.find(p => p.id === teamChoice)?.id ?? teamProviders[0]?.id ?? null
+  const name = teamMode ? (teamActive ? TEAM_PROVIDER_NAME[teamActive] : 'AI') : PROVIDER_INFO[active].name
   // In debug mode the card follows the pretend state, not the real CLI
   const shown = sim ?? cli
   const cliReady = !!shown?.installed && shown.loggedIn && !shown.expired
@@ -312,8 +347,13 @@ export default function AiPanel() {
   // The top-bar button: a dot when an AI is connected, a glow when Webadmin still needs setting up (real CLI, not the pretend one)
   const realReady = !!cli?.installed && cli.loggedIn && !cli.expired
   useEffect(() => {
-    setAiFlags({ connected: !!status?.connected, needsSetup: state.kind === 'ok' && cli !== undefined && !realReady })
-  }, [status?.connected, state.kind, cli, realReady])
+    setAiFlags({ connected: !!status?.connected || !!teamActive, needsSetup: state.kind === 'ok' && cli !== undefined && !realReady })
+  }, [status?.connected, teamActive, state.kind, cli, realReady])
+
+  const pickTeam = (p: TeamProvider) => {
+    if (p !== teamActive) { newChat(); setTeamChoice(p); saveTeamProvider(p) }
+    setSettings(false)
+  }
 
   const changeSim = (mode: WebadminSim | null) => {
     newChat()
@@ -347,7 +387,7 @@ export default function AiPanel() {
     setWidth(w => { const next = clampWidth(w + step); saveWidth(next); return next })
   }
 
-  const chatReady = !!status?.connected && !settings
+  const chatReady = (teamMode ? !!teamActive : !!status?.connected) && !settings
 
   return (
     <aside id="ai-panel" ref={aside} tabIndex={-1} className={`ai-panel${panel.open ? ' is-open' : ''}`} style={{ '--ai-panel-w': `${width}px` } as React.CSSProperties}
@@ -356,10 +396,10 @@ export default function AiPanel() {
         tabIndex={0} onPointerDown={startResize} onKeyDown={nudgeWidth} onDoubleClick={() => { setWidth(defaultWidth()); try { localStorage.removeItem(WIDTH_KEY) } catch { /* nothing saved */ } }} title="Kéo để đổi độ rộng · bấm đúp để về mặc định" />
 
       <header className="ai-panel-head">
-        {status?.connected ? <Logo p={active} /> : <span className="ai-logo ai-logo-off" aria-hidden="true"><Icon name="sparkle" size={15} /></span>}
+        {teamMode && teamActive ? <TeamLogo p={teamActive} /> : !teamMode && status?.connected ? <Logo p={active} /> : <span className="ai-logo ai-logo-off" aria-hidden="true"><Icon name="sparkle" size={15} /></span>}
         <b className="ai-grow">Trợ lý AI</b>
-        {status?.connected && <span className="ai-chip ai-chip-ok">{name} · key của bạn</span>}
-        <button type="button" className={`ai-icon-btn${settings ? ' is-on' : ''}`} aria-pressed={settings} aria-label="Cài đặt AI" title="Cài đặt AI" onClick={() => setSettings(v => !v)}><Icon name="settings" size={16} /></button>
+        {teamMode ? teamActive && <span className="ai-chip ai-chip-ok">{name} · team cấp</span> : status?.connected && <span className="ai-chip ai-chip-ok">{name} · key của bạn</span>}
+        {(!teamMode || teamProviders.length > 1) && <button type="button" className={`ai-icon-btn${settings ? ' is-on' : ''}`} aria-pressed={settings} aria-label="Cài đặt AI" title="Cài đặt AI" onClick={() => setSettings(v => !v)}><Icon name="settings" size={16} /></button>}
         <button type="button" className="ai-icon-btn" aria-label="Đóng khung AI" title="Đóng (Esc)" onClick={closeAiPanel}><Icon name="close" size={16} /></button>
       </header>
 
@@ -372,7 +412,38 @@ export default function AiPanel() {
       )}
 
       {state.kind === 'checking' && <p className="fl-muted ai-panel-pad">Đang kiểm tra…</p>}
-      {state.kind === 'unavailable' && <p className="notice notice-warning ai-panel-pad" role="alert">{state.message}</p>}
+      {state.kind === 'unavailable' && !teamMode && <p className="notice notice-warning ai-panel-pad" role="alert">{state.message}</p>}
+
+      {teamMode && team.kind === 'checking' && <p className="fl-muted ai-panel-pad">Đang kiểm tra quyền dùng AI…</p>}
+      {teamMode && team.kind === 'error' && <p className="notice notice-warning ai-panel-pad" role="alert">{team.message}</p>}
+      {teamStatus && !teamStatus.allowed && (
+        <section className="ai-empty ai-panel-scroll">
+          <span className="ai-logo ai-logo-off ai-logo-big" aria-hidden="true"><Icon name="lock" size={22} /></span>
+          <h2>{teamStatus.reason === 'not_signed_in' ? 'Phiên đăng nhập đã hết' : 'Chưa có AI nào được bật cho bạn'}</h2>
+          <p className="fl-muted">{teamStatus.reason === 'not_signed_in'
+            ? 'Tải lại trang để đăng nhập App Hub, rồi mở lại Trợ lý AI.'
+            : 'AI của team chỉ dành cho người có quyền Quản lý Miniapp. Nhờ owner hoặc admin App Hub cấp quyền ở trang Thành viên và quyền.'}</p>
+        </section>
+      )}
+      {teamStatus?.allowed && !teamProviders.length && (
+        <section className="ai-empty ai-panel-scroll">
+          <Icon name="bot" size={28} />
+          <h2>Chưa bật AI nào</h2>
+          <p className="fl-muted">Server chưa có key AI của team. Người quản lý App Hub thêm key trong Vercel (biến môi trường), rồi deploy lại.</p>
+        </section>
+      )}
+      {teamMode && settings && teamProviders.length > 1 && (
+        <div className="ai-panel-scroll ai-settings">
+          <b className="ai-settings-title">Chọn AI của team</b>
+          {teamProviders.map(p => (
+            <button key={p.id} type="button" className={`panel ai-card ai-team-pick${p.id === teamActive ? ' is-on' : ''}`} aria-pressed={p.id === teamActive} onClick={() => pickTeam(p.id)}>
+              <span className="ai-card-head"><TeamLogo p={p.id} /><span><b>{p.name}</b><span className="fl-muted"> · {p.model}</span></span></span>
+              <span className="fl-muted ai-note">{TEAM_PROVIDER_NOTE[p.id]}</span>
+            </button>
+          ))}
+          <p className="fl-muted ai-note">Đổi AI sẽ bắt đầu cuộc trò chuyện mới.</p>
+        </div>
+      )}
 
       {all && !status?.connected && !settings && (
         <section className="ai-empty ai-panel-scroll">
@@ -384,7 +455,7 @@ export default function AiPanel() {
         </section>
       )}
 
-      {all && settings && (
+      {all && settings && !teamMode && (
         <div className="ai-panel-scroll ai-settings">
           <b className="ai-settings-title">Cài đặt AI</b>
           {status?.connected ? (
@@ -459,8 +530,9 @@ export default function AiPanel() {
             onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}>
             {!items.length && (
               <div className="ai-chat-empty">
+                {teamMode && <p className="fl-muted ai-note">Bản web chưa đọc được dữ liệu Webadmin (feedback, log). Dán nội dung vào chat để AI phân tích.</p>}
                 <p className="fl-muted">Thử hỏi:</p>
-                {['Hôm nay team của tôi có lỗi gì nhiều nhất?', 'Tóm tắt feedback người dùng viết hôm nay của app platform', 'travel 7 ngày qua có màn nào gắn block của 2 refID?'].map(q => (
+                {(teamMode ? TEAM_SUGGESTIONS : LOCAL_SUGGESTIONS).map(q => (
                   <button key={q} type="button" className="ai-suggest" onClick={() => send(q)} disabled={busy}>{q}</button>
                 ))}
               </div>
@@ -494,19 +566,20 @@ export default function AiPanel() {
             })}
             {busy && <p className="ai-thinking" role="status"><span className="ai-pulse" aria-hidden="true" />{name} · {phase || 'Đang bắt đầu'}{progress ? ` · ${progress}` : ''}… <span className="fl-muted">{seconds}s</span></p>}
           </div>
-          {!cliReady && !busy && !items.length && draft !== SETUP_SENTENCE && (
+          {!teamMode && !cliReady && !busy && !items.length && draft !== SETUP_SENTENCE && (
             <button type="button" className="ai-panel-setup" onClick={() => setDraft(SETUP_SENTENCE)}>
               <Icon name="sparkle" size={16} /><span><b>Webadmin chưa tích hợp</b><small>Bấm để điền câu thiết lập, rồi Gửi: AI làm giúp bạn.</small></span>
             </button>
           )}
           <form className="ai-chat-foot" onSubmit={e => { e.preventDefault(); send(draft) }}>
-            <textarea ref={input} value={draft} rows={2} placeholder={`Hỏi ${name} về feedback, log, mini app…`} aria-label={`Tin nhắn cho ${name}`} disabled={busy}
+            <textarea ref={input} value={draft} rows={2} placeholder={teamMode ? `Hỏi ${name}, hoặc dán đoạn log, mô tả lỗi…` : `Hỏi ${name} về feedback, log, mini app…`} aria-label={`Tin nhắn cho ${name}`} disabled={busy}
               onChange={e => setDraft(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft) } }} />
             {busy
               ? <button type="button" className="btn btn-outline" onClick={() => abort.current?.abort()}>Dừng</button>
               : <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>Gửi</button>}
           </form>
+          {teamMode && teamActive && <p className="fl-muted ai-panel-note">{TEAM_PROVIDER_NOTE[teamActive]}</p>}
         </>
       )}
 

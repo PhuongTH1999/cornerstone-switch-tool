@@ -1,5 +1,7 @@
 // Browser side of the local AI proxy (/ai-proxy). The API key goes in once (POST /key) and never comes back.
 import { AI_HEADER, AI_PROXY_PATH, isAiProvider, type AiProvider, type ChatEvent, type WebadminSim } from './aiRules'
+import { TEAM_AI_PATH, isTeamProvider, type TeamDenied, type TeamProvider, type TeamTurn } from './teamRules'
+import { readToken } from '../hubApi'
 
 export class AiError extends Error {
   constructor(message: string, readonly code: string) { super(message) }
@@ -42,6 +44,11 @@ export async function streamChat(provider: AiProvider, chatId: string, text: str
     const body = type.includes('application/json') ? await res.json() as { message?: string } : {}
     throw new AiError(body.message ?? 'Khung chat AI chỉ chạy khi mở App Hub trên máy bạn (yarn dev).', 'chat_failed')
   }
+  await readEvents(res, onEvent)
+}
+
+/** Reads server-sent events until the stream ends. */
+async function readEvents(res: Response, onEvent: (e: ChatEvent) => void): Promise<void> {
   const reader = res.body!.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
@@ -67,3 +74,39 @@ export const saveProvider = (p: AiProvider): void => { try { localStorage.setIte
 const SHARE_KEY = 'miniapp.ai.shareUserText'
 export const savedShareUserText = (): boolean => { try { return localStorage.getItem(SHARE_KEY) === '1' } catch { return false } }
 export const saveShareUserText = (on: boolean): void => { try { localStorage.setItem(SHARE_KEY, on ? '1' : '0') } catch { /* private mode */ } }
+
+// ---------- Team AI (/team-ai): on the deployed site, with the team's key on the server ----------
+export interface TeamStatus { allowed: boolean, reason?: TeamDenied | 'not_signed_in', providers: Array<{ id: TeamProvider, name: string, model: string }> }
+
+function teamHeaders(): Record<string, string> {
+  const token = readToken()
+  return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+}
+
+export async function fetchTeamStatus(): Promise<TeamStatus> {
+  let res: Response
+  try {
+    res = await fetch(TEAM_AI_PATH, { headers: teamHeaders(), cache: 'no-store' })
+  } catch {
+    throw new AiError('Không gọi được AI của team. Kiểm tra mạng rồi thử lại.', 'network')
+  }
+  if (!(res.headers.get('content-type') ?? '').includes('application/json')) throw new AiError('Bản này chưa có AI của team.', 'unavailable')
+  const body = await res.json() as TeamStatus & { success?: boolean, message?: string, error?: string }
+  if (!res.ok || body.success === false) throw new AiError(body.message ?? `Lỗi ${res.status}`, body.error ?? 'error')
+  return body
+}
+
+/** Sends the conversation so far (the server keeps nothing) and streams the answer. */
+export async function streamTeamChat(provider: TeamProvider, messages: TeamTurn[], page: string, onEvent: (e: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch(TEAM_AI_PATH, { method: 'POST', signal, cache: 'no-store', headers: teamHeaders(), body: JSON.stringify({ provider, messages, page }) })
+  const type = res.headers.get('content-type') ?? ''
+  if (!type.includes('text/event-stream')) {
+    const body = type.includes('application/json') ? await res.json() as { message?: string } : {}
+    throw new AiError(body.message ?? `AI của team báo lỗi ${res.status}.`, 'chat_failed')
+  }
+  await readEvents(res, onEvent)
+}
+
+const TEAM_PROVIDER_KEY = 'appHub.teamAi.provider'
+export const savedTeamProvider = (): TeamProvider | null => { try { const v = localStorage.getItem(TEAM_PROVIDER_KEY); return isTeamProvider(v) ? v : null } catch { return null } }
+export const saveTeamProvider = (p: TeamProvider): void => { try { localStorage.setItem(TEAM_PROVIDER_KEY, p) } catch { /* private mode */ } }

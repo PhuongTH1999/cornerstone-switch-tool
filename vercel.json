@@ -3,7 +3,22 @@
   "outputDirectory": "dist",
   "framework": "vite",
   "rewrites": [
-    { "source": "/cns-layout", "destination": "/api/cns-layout" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
-  ]
+    {
+      "source": "/cns-layout",
+      "destination": "/api/cns-layout"
+    },
+    {
+      "source": "/team-ai",
+      "destination": "/api/team-ai"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "functions": {
+    "api/team-ai.ts": {
+      "maxDuration": 60
+    }
+  }
 }

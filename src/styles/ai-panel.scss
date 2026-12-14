@@ -74,3 +74,12 @@
   50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--primary) 8%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) { .navbar-ai-btn.is-need { animation: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 20%, transparent); } }
+
+// Team AI (deployed site)
+.ai-logo-momo { background: var(--primary); font-size: 11px; }
+.ai-logo-big { width: 44px; height: 44px; border-radius: 12px; }
+.ai-team-pick { width: 100%; padding: var(--space-3) var(--space-4); text-align: left; font: inherit; color: var(--text); cursor: pointer;
+  &:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+  &.is-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, var(--surface)); }
+}
+.ai-panel-note { margin: -4px 14px 10px; font-size: var(--text-xs); }

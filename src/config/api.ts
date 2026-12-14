@@ -1,4 +1,4 @@
-const PROD_API_URL = 'https://yepswakp3nxo4qoeynn74xhnt40wqlia.lambda-url.us-east-1.on.aws/api'
+import { PROD_API_URL } from './hubUrl'
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim()
 
 /** Debug gọi Vite proxy `/api` → localhost:3000; production gọi backend AWS Lambda. */
