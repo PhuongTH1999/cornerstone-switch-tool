@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MAX_HISTORY_CHARS, MAX_MESSAGE_CHARS, cleanHistory, cleanPage, isTeamProvider, teamAccess } from '../src/lib/ai/teamRules'
 
-test('team AI: only active members with Quản lý on Miniapp', () => {
+test('team AI: only active members with Manager on Miniapp', () => {
   assert.deepEqual(teamAccess({ state: 'active', access: { miniapp: 'manage' }, identity: { email: 'a@mservice.com.vn' } }), { ok: true, email: 'a@mservice.com.vn' })
   assert.deepEqual(teamAccess({ state: 'active', access: { miniapp: 'edit' } }), { ok: false, reason: 'no_level' })
   assert.deepEqual(teamAccess({ state: 'active', access: { cornerstone: 'manage' } }), { ok: false, reason: 'no_level' })

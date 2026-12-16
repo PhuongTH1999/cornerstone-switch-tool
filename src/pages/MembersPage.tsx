@@ -110,7 +110,7 @@ export default function MembersPage() {
   if (error && !data) {
     return (
       <main className="page members">
-        <header className="page-header"><h1 className="page-title">Thành viên và quyền</h1></header>
+        <header className="page-header"><h1 className="page-title">Thành viên & quyền</h1></header>
         <p className="notice notice-danger" role="alert">{error}</p>
       </main>
     )
@@ -125,8 +125,8 @@ export default function MembersPage() {
 
       <header className="members-header">
         <div>
-          <h1 className="page-title">Thành viên và quyền</h1>
-          <p className="page-lead">Mỗi ô là quyền của một người trong một mảng. Chọn trong ô để đổi, lưu ngay.</p>
+          <h1 className="page-title">Thành viên & quyền</h1>
+          <p className="page-lead">Mỗi ô là quyền của một người trong một domain. Chọn trong ô để đổi, lưu ngay.</p>
         </div>
         <button type="button" className="btn btn-primary btn-lg" onClick={() => setAdding(true)}>
           <Icon name="plus" size={16} /> Thêm thành viên
@@ -154,7 +154,7 @@ export default function MembersPage() {
               <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm theo tên hoặc email" />
             </label>
             <ul className="members-legend" aria-label="Ý nghĩa các mức quyền">
-              <li><span className="level-chip level-manage">Quản lý</span>thêm người vào mảng</li>
+              <li><span className="level-chip level-manage">Manager</span>thêm người vào domain</li>
               <li><span className="level-chip level-edit">Chỉnh sửa</span>dùng và sửa</li>
               <li><span className="level-chip level-view">Chỉ xem</span>đọc</li>
             </ul>
@@ -216,7 +216,7 @@ export default function MembersPage() {
               </tbody>
             </table>
           </div>
-          <p className="field-hint">Owner và Admin có quyền Quản lý ở mọi mảng, không sửa từng ô được. Đổi vai trò, khoá hoặc đặt ngày hết hạn ở nút cuối mỗi dòng.</p>
+          <p className="field-hint">Owner và Admin có quyền Manager ở mọi domain, không sửa từng ô được. Đổi vai trò, khoá hoặc đặt ngày hết hạn ở nút cuối mỗi dòng.</p>
         </>
       )}
 

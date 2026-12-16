@@ -6,11 +6,12 @@ import { MODULE_DEFS } from '../../modules/registry'
  * draft: a sentence to put in the message box when it opens (the Webadmin setup sentence); nonce makes the same one land again.
  * needsSetup: the AI runs here but Webadmin is not ready, so the top-bar button asks for attention.
  * connected: an AI is connected, shown as a dot on the button.
+ * setupShown: the page already shows what is missing on the machine, so the button does not ask too.
  * helperDialog: the dialog that connects this browser to App Hub Helper, and where it was opened from.
  */
-export interface AiPanelState { open: boolean, draft: string | null, nonce: number, needsSetup: boolean, connected: boolean, helperDialog: 'panel' | 'page' | null }
+export interface AiPanelState { open: boolean, draft: string | null, nonce: number, needsSetup: boolean, connected: boolean, setupShown: boolean, helperDialog: 'panel' | 'page' | null }
 
-let state: AiPanelState = { open: false, draft: null, nonce: 0, needsSetup: false, connected: false, helperDialog: null }
+let state: AiPanelState = { open: false, draft: null, nonce: 0, needsSetup: false, connected: false, setupShown: false, helperDialog: null }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<AiPanelState>) {
@@ -25,15 +26,15 @@ export const closeAiPanel = () => set({ open: false })
 export const toggleAiPanel = () => set({ open: !state.open })
 export const openHelperDialog = (from: 'panel' | 'page') => set({ helperDialog: from })
 export const closeHelperDialog = () => set({ helperDialog: null })
-export const setAiFlags = (flags: Pick<Partial<AiPanelState>, 'needsSetup' | 'connected'>) => {
-  if ((flags.needsSetup ?? state.needsSetup) !== state.needsSetup || (flags.connected ?? state.connected) !== state.connected) set(flags)
+export const setAiFlags = (flags: Pick<Partial<AiPanelState>, 'needsSetup' | 'connected' | 'setupShown'>) => {
+  if ((Object.keys(flags) as (keyof typeof flags)[]).some(key => flags[key] !== state[key])) set(flags)
 }
 
 export function useAiPanel(): AiPanelState {
   return useSyncExternalStore(fn => { listeners.add(fn); return () => listeners.delete(fn) }, () => state)
 }
 
-const OTHER_PAGES: Record<string, string> = { '/': 'Trang chủ', '/members': 'Thành viên và quyền', '/profile': 'Tài khoản và quyền' }
+const OTHER_PAGES: Record<string, string> = { '/': 'Trang chủ', '/members': 'Thành viên & quyền', '/profile': 'Tài khoản và quyền', '/setup': 'Dev setup' }
 
 /** "Miniapp · Log feedback": where the person is, for the panel and for the AI. */
 export function pageLabel(pathname: string): string {

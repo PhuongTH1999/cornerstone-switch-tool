@@ -8,7 +8,7 @@ export type Level = 'none' | 'view' | 'edit' | 'manage'
 export type MemberState = 'active' | 'expired' | 'disabled' | 'not_member'
 
 export const LEVELS: Level[] = ['none', 'view', 'edit', 'manage']
-export const LEVEL_LABEL: Record<Level, string> = { none: 'Không có', view: 'Chỉ xem', edit: 'Chỉnh sửa', manage: 'Quản lý' }
+export const LEVEL_LABEL: Record<Level, string> = { none: 'Không có', view: 'Chỉ xem', edit: 'Chỉnh sửa', manage: 'Manager' }
 export const ROLE_LABEL: Record<HubRole, string> = { owner: 'Owner', admin: 'Admin', member: 'Thành viên' }
 export const levelRank = (level: Level) => LEVELS.indexOf(level)
 
@@ -53,7 +53,7 @@ export interface AuditEntry { id: number, actor: string, action: string, target:
 
 // The session token lives in localStorage so it survives reloads. It only proves the Google
 // identity; the server checks membership and levels on every request.
-const TOKEN_KEY = 'hub_session_token'
+export const TOKEN_KEY = 'hub_session_token'
 export function readToken(): string | null {
   try { return localStorage.getItem(TOKEN_KEY) } catch { return null }
 }

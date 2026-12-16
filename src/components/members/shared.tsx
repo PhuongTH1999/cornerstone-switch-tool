@@ -86,7 +86,7 @@ export function ModuleLevels({ modules, actor, value, onChange }: { modules: Hub
         const choices = levelChoices(actor, { id: '', hub_role: 'member' }, module.id, 'none')
         return (
           <div key={module.id} className="module-levels-row">
-            <span>{module.name}{module.status === 'planned' && <span className="text-muted"> · Sắp có</span>}</span>
+            <span>{module.name}{module.status === 'planned' && <span className="text-muted"> · Sắp ra mắt</span>}</span>
             <LevelSelect value={current} choices={choices} label={`Quyền ở ${module.name}`} onChange={level => onChange({ ...value, [module.id]: level })} />
           </div>
         )

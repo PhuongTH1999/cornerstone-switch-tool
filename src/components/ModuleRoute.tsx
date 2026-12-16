@@ -28,7 +28,7 @@ export default function ModuleRoute({ moduleId }: { moduleId: string }) {
       <main className="page page-narrow no-access">
         <span className="no-access-icon"><Icon name="lock" size={22} /></span>
         <h1>Bạn chưa có quyền vào {module.name}</h1>
-        <p>Nhờ owner hoặc người quản lý mảng {module.name} cấp quyền ở trang Thành viên và quyền. Được cấp xong, bấm "Kiểm tra lại".</p>
+        <p>Nhờ owner hoặc Manager của domain {module.name} cấp quyền ở trang Thành viên & quyền. Được cấp xong, bấm "Kiểm tra lại".</p>
         <div className="no-access-actions">
           <button type="button" className="btn btn-primary" onClick={recheck} disabled={checking}>{checking ? 'Đang kiểm tra…' : 'Kiểm tra lại'}</button>
           <Link to="/" className="btn btn-outline">Về trang chủ</Link>

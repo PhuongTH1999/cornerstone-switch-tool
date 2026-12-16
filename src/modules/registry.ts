@@ -5,9 +5,16 @@ import type { HubModule, Level } from '../lib/hubApi'
 
 // What the frontend knows about each module: where it lives and how it looks.
 // The server (hub_modules) owns the list, status and order; a module the server returns but this
-// file does not know yet still shows on Home, as "Sắp có", with a generic icon.
+// file does not know yet still shows on Home, as "Sắp ra mắt", with a generic icon.
 
-export interface ModuleTab { to: string, label: string, icon: IconName, end?: boolean }
+export interface ModuleTab {
+  to: string
+  label: string
+  icon: IconName
+  end?: boolean
+  /** Set when the tab opens a page of another module; its lock follows that module's access. */
+  opensModule?: string
+}
 
 export interface ModuleDef {
   id: string
@@ -32,6 +39,7 @@ export const MODULE_DEFS: ModuleDef[] = [
       { to: '/cornerstone/tools', label: 'Flow Tools', icon: 'flow' },
       { to: '/cornerstone/docs', label: 'Docs', icon: 'docs' },
       { to: '/cornerstone/dev-tools', label: 'Dev Tools', icon: 'devtools' },
+      { to: '/automation?pkg=native-widget', label: 'Benchmark', icon: 'chart', opensModule: 'automation' },
     ],
   },
   {
@@ -39,14 +47,22 @@ export const MODULE_DEFS: ModuleDef[] = [
     name: 'Promotion',
     icon: 'gift',
     description: 'Cấu hình, xem trước và kiểm tra chương trình khuyến mãi, voucher.',
-    tabs: [],
+    tabs: [
+      { to: '/automation?pkg=promotion-hub', label: 'Benchmark', icon: 'chart', opensModule: 'automation' },
+    ],
   },
   {
     id: 'automation',
     name: 'Automation',
     icon: 'bot',
     description: 'Chạy test UI tự động trên thiết bị, xem kết quả theo từng build.',
-    tabs: [],
+    basePath: '/automation',
+    tabs: [
+      { to: '/automation', label: 'Tổng quan', icon: 'home', end: true },
+      { to: '/automation/runs', label: 'Lần chạy', icon: 'history' },
+      { to: '/automation/upload', label: 'Gửi kết quả', icon: 'plus' },
+      { to: '/automation/guide', label: 'Hướng dẫn', icon: 'docs' },
+    ],
   },
   {
     id: 'miniapp',
@@ -76,7 +92,7 @@ export interface HubModuleView extends ModuleDef {
   preview: boolean
 }
 
-export const STATUS_LABEL: Record<HubModule['status'], string> = { live: 'Đang chạy', beta: 'Thử nghiệm', planned: 'Sắp có' }
+export const STATUS_LABEL: Record<HubModule['status'], string> = { live: 'Live', beta: 'Thử nghiệm', planned: 'Sắp ra mắt' }
 
 /** Server modules merged with the local definitions, in server order. */
 export function useHubModules(): HubModuleView[] {

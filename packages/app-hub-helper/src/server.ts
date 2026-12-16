@@ -11,17 +11,21 @@ import { AI_HEADER, AI_PROXY_PATH } from '../../../src/lib/ai/aiRules'
 import { MCP_ROUTE } from '../../../src/lib/ai/claudeCode'
 import { PROXY_HEADER, WEBADMIN_PROXY_PATH } from '../../../src/lib/webadmin/feedbackProxy'
 import {
-  HELPER_APP, HELPER_PAIR_PATH, HELPER_PROTOCOL, HELPER_STATUS_PATH, HELPER_UNPAIR_PATH, readBearer,
-  type HelperErrorCode, type HelperStatus, type PairResponse,
+  HELPER_APP, HELPER_PAIR_PATH, HELPER_PROTOCOL, HELPER_SETUP_PATH, HELPER_STATUS_PATH, HELPER_UNPAIR_PATH, readBearer,
+  type HelperErrorCode, type HelperStatus, type PairResponse, type SetupStatus,
 } from '../../../src/lib/helper/protocol'
+import { cachedCheck } from './checks'
 import type { Pairing } from './pairing'
 
 export interface HelperOptions {
   version: string
+  build?: string
   pairing: Pairing
   origins: readonly string[]
   conversations?: HelperMode['conversations']
   confirm?: HelperMode['confirm']
+  /** Looks at the machine for GET /helper/setup. */
+  check?: () => Promise<SetupStatus>
   onPaired?: (origin: string) => void
   onUnpaired?: (origin: string) => void
 }
@@ -56,6 +60,7 @@ function under(url: URL, prefix: string): string | null {
 
 export function createHelper(o: HelperOptions): Server {
   const pages = new Set(o.origins)
+  const check = cachedCheck(o.check)
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const { port } = server.address() as AddressInfo
@@ -86,7 +91,7 @@ export function createHelper(o: HelperOptions): Server {
 
     if (url.pathname === HELPER_STATUS_PATH && request.method === 'GET') {
       const proof = o.pairing.prove(origin, url.searchParams.get('id') ?? '', url.searchParams.get('nonce') ?? '')
-      return send(response, 200, { app: HELPER_APP, version: o.version, protocol: HELPER_PROTOCOL, paired: !!proof, ...(proof ? { proof } : {}) } satisfies HelperStatus)
+      return send(response, 200, { app: HELPER_APP, version: o.version, protocol: HELPER_PROTOCOL, ...(o.build ? { build: o.build } : {}), paired: !!proof, ...(proof ? { proof } : {}) } satisfies HelperStatus)
     }
     if (url.pathname === HELPER_PAIR_PATH && request.method === 'POST') {
       const body = await readCode(request)
@@ -104,6 +109,7 @@ export function createHelper(o: HelperOptions): Server {
       o.onUnpaired?.(origin)
       return send(response, 200, { success: true })
     }
+    if (url.pathname === HELPER_SETUP_PATH && request.method === 'GET') return send(response, 200, await check())
     if (ai) {
       request.url = ai
       return handleAi(request, response, { pages, conversations: o.conversations, confirm: o.confirm })

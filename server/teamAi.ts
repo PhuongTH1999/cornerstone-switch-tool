@@ -1,5 +1,5 @@
 // Team AI for the deployed App Hub: one handler for the Vercel function (api/team-ai.ts) and the local dev server.
-// It checks the caller's hub session (Quản lý on Miniapp), then calls the AI with the team key from the environment.
+// It checks the caller's hub session (Manager on Miniapp), then calls the AI with the team key from the environment.
 // Keys never leave the server. Only token counts are logged, never what people wrote.
 // Relative imports carry .js: Vercel runs this file as Node ESM without a bundler.
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -8,6 +8,7 @@ import { PROD_API_URL } from '../src/config/hubUrl.js'
 import {
   GEMINI_FALLBACK_MODEL, MINIMAX_BASE_URL, MINIMAX_FALLBACK_MODEL, MINIMAX_MODELS_URL, MOMO_LLM_BASE_URL, MOMO_LLM_MODEL, isPassingError, pickGeminiModel, pickMinimaxModel,
 } from '../src/lib/ai/models.js'
+import { withMaterial } from '../src/lib/ai/reference.js'
 import {
   TEAM_KEY_ENV, TEAM_PROVIDERS, TEAM_PROVIDER_NAME, TEAM_SYSTEM, cleanHistory, cleanPage, isTeamProvider, teamAccess, type TeamDenied, type TeamProvider, type TeamTurn,
 } from '../src/lib/ai/teamRules.js'
@@ -125,10 +126,10 @@ type TeamEvent =
   | { type: 'error', message: string, retry?: boolean }
 type Emit = (e: TeamEvent) => void
 
-async function minimaxTurn(key: string, model: string, turns: TeamTurn[], emit: Emit, signal: AbortSignal): Promise<number> {
+async function minimaxTurn(key: string, model: string, system: string, turns: TeamTurn[], emit: Emit, signal: AbortSignal): Promise<number> {
   const client = new Anthropic({ apiKey: key, baseURL: MINIMAX_BASE_URL, maxRetries: 1 })
   try {
-    const stream = client.messages.stream({ model, max_tokens: MAX_OUTPUT_TOKENS, system: TEAM_SYSTEM, messages: turns.map(t => ({ role: t.role, content: t.text })) }, { signal })
+    const stream = client.messages.stream({ model, max_tokens: MAX_OUTPUT_TOKENS, system, messages: turns.map(t => ({ role: t.role, content: t.text })) }, { signal })
     stream.on('thinking', delta => emit({ type: 'thinking', text: delta }))
     stream.on('text', delta => emit({ type: 'text', text: delta }))
     const message = await stream.finalMessage()
@@ -143,12 +144,12 @@ async function minimaxTurn(key: string, model: string, turns: TeamTurn[], emit: 
   }
 }
 
-async function geminiTurn(key: string, model: string, turns: TeamTurn[], emit: Emit, signal: AbortSignal, thinking = true): Promise<number> {
+async function geminiTurn(key: string, model: string, system: string, turns: TeamTurn[], emit: Emit, signal: AbortSignal, thinking = true): Promise<number> {
   const res = await fetch(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
     method: 'POST',
     headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: TEAM_SYSTEM }] },
+      systemInstruction: { parts: [{ text: system }] },
       contents: turns.map(t => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
       generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, ...(thinking ? { thinkingConfig: { thinkingLevel: 'low', includeThoughts: true } } : {}) },
     }),
@@ -157,7 +158,7 @@ async function geminiTurn(key: string, model: string, turns: TeamTurn[], emit: E
   if (!res.ok) {
     const err = await failure(res, 'Gemini')
     // Older models do not take thinkingLevel: ask again without it
-    if (thinking && res.status === 400 && /think/i.test(err.message)) return geminiTurn(key, model, turns, emit, signal, false)
+    if (thinking && res.status === 400 && /think/i.test(err.message)) return geminiTurn(key, model, system, turns, emit, signal, false)
     throw err
   }
   let tokens = 0
@@ -177,7 +178,7 @@ const MOMO_LLM_DEFAULT_USER = 'momo_ot'
 const MOMO_MAX_TOKENS = 2048
 
 /** The MoMo gateway speaks the OpenAI chat API, called the way the team's working curl does; streams when it can. */
-async function momoTurn(key: string, model: string, turns: TeamTurn[], emit: Emit, signal: AbortSignal, env: TeamEnv, stream = true): Promise<number> {
+async function momoTurn(key: string, model: string, system: string, turns: TeamTurn[], emit: Emit, signal: AbortSignal, env: TeamEnv, stream = true): Promise<number> {
   const base = (env.MOMO_LLM_BASE_URL || MOMO_LLM_BASE_URL).replace(/\/+$/, '')
   const text = (t: string) => [{ type: 'text', text: t }]
   let res: Response
@@ -193,7 +194,7 @@ async function momoTurn(key: string, model: string, turns: TeamTurn[], emit: Emi
         repetition_penalty: 1.05,
         chat_template_kwargs: { enable_thinking: false },
         ...(stream ? { stream: true } : {}),
-        messages: [{ role: 'system', content: text(TEAM_SYSTEM) }, ...turns.map(t => ({ role: t.role, content: text(t.text) }))],
+        messages: [{ role: 'system', content: text(system) }, ...turns.map(t => ({ role: t.role, content: text(t.text) }))],
       }),
       signal,
     })
@@ -205,7 +206,7 @@ async function momoTurn(key: string, model: string, turns: TeamTurn[], emit: Emi
   if (!res.ok) {
     const err = await failure(res, 'LLM nội bộ')
     // A gateway that does not stream: ask again for the whole answer at once
-    if (stream && [400, 422, 501].includes(res.status) && /stream/i.test(err.message)) return momoTurn(key, model, turns, emit, signal, env, false)
+    if (stream && [400, 422, 501].includes(res.status) && /stream/i.test(err.message)) return momoTurn(key, model, system, turns, emit, signal, env, false)
     throw err
   }
   // Some gateways answer in one piece even when asked to stream
@@ -243,12 +244,15 @@ export async function handleTeamAi(req: Req, res: ServerResponse, env: TeamEnv):
       return json(res, 200, { success: true, allowed: true, providers })
     }
 
-    if (!access.ok) return json(res, 403, { success: false, error: access.reason, message: access.reason === 'not_signed_in' ? 'Phiên đăng nhập App Hub đã hết. Tải lại trang để đăng nhập.' : 'AI của team chỉ dành cho người có quyền Quản lý Miniapp.' })
-    const body = (await readJson(req)) as { provider?: unknown, messages?: unknown, page?: unknown }
-    const provider = isTeamProvider(body.provider) && enabled.includes(body.provider) ? body.provider : enabled[0]
-    if (!provider) return json(res, 503, { success: false, error: 'not_configured', message: 'Chưa có key AI nào trên server.' })
+    if (!access.ok) return json(res, 403, { success: false, error: access.reason, message: access.reason === 'not_signed_in' ? 'Phiên đăng nhập App Hub đã hết. Tải lại trang để đăng nhập.' : 'AI của team chỉ dành cho người có quyền Manager ở Miniapp.' })
+    const body = (await readJson(req)) as { provider?: unknown, messages?: unknown, page?: unknown, material?: unknown }
+    if (!enabled.length) return json(res, 503, { success: false, error: 'not_configured', message: 'Chưa có key AI nào trên server.' })
+    // Never another AI instead: each one sends the question to a different company, and the page chose the text for this one
+    const provider = isTeamProvider(body.provider) && enabled.includes(body.provider) ? body.provider : null
+    if (!provider) return json(res, 409, { success: false, error: 'provider_off', message: 'AI này không còn bật cho team. Tải lại trang rồi chọn AI khác.' })
     const turns = cleanHistory(body.messages)
     if (!turns) return json(res, 400, { success: false, error: 'bad_request', message: 'Thiếu nội dung tin nhắn.' })
+    const system = withMaterial(TEAM_SYSTEM, body.material)
     const page = cleanPage(body.page)
     if (page) turns[turns.length - 1].text = `[Đang xem trang: ${page}]\n${turns[turns.length - 1].text}`
 
@@ -263,9 +267,9 @@ export async function handleTeamAi(req: Req, res: ServerResponse, env: TeamEnv):
       const key = keyOf(provider, env)
       const model = await modelFor(provider, key, env)
       emit({ type: 'status', text: `Đang chờ ${name} trả lời` })
-      const tokens = provider === 'minimax' ? await minimaxTurn(key, model, turns, emit, abort.signal)
-        : provider === 'gemini' ? await geminiTurn(key, model, turns, emit, abort.signal)
-          : await momoTurn(key, model, turns, emit, abort.signal, env)
+      const tokens = provider === 'minimax' ? await minimaxTurn(key, model, system, turns, emit, abort.signal)
+        : provider === 'gemini' ? await geminiTurn(key, model, system, turns, emit, abort.signal)
+          : await momoTurn(key, model, system, turns, emit, abort.signal, env)
       console.info(`[team-ai] ${provider} ${model} ${access.email}: ${tokens} tokens, ${((Date.now() - started) / 1000).toFixed(1)}s`)
       emit({ type: 'done', costUsd: 0, todayUsd: 0, todayTurns: 0, todayTokens: tokens })
     } catch (err) {

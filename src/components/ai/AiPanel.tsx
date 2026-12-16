@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import Icon from '../Icon'
-import { KEY_PROVIDERS, PROVIDER_INFO, SETUP_SENTENCE, WEBADMIN_SIMS, providerLogo, providerName, simStart, type AiProvider, type ChatEvent, type KeyProvider, type SimState, type WebadminSim } from '../../lib/ai/aiRules'
+import { useAuth } from '../../context/AuthContext'
+import { AI_PROVIDERS, KEY_PROVIDERS, PROVIDER_INFO, SETUP_SENTENCE, WEBADMIN_SIMS, providerLogo, providerName, simStart, type AiProvider, type ChatEvent, type KeyProvider, type SimState, type WebadminSim } from '../../lib/ai/aiRules'
 import { CLAUDE_INSTALL_URL, CLAUDE_LOGIN_COMMAND } from '../../lib/ai/claudeCode'
 import {
   AiError, answerPermission, deleteApiKey, fetchAiStatus, fetchTeamStatus, resetChat, saveApiKey, saveProvider, saveShareUserText, saveSource, saveTeamProvider, savedProvider, savedShareUserText, savedSource, savedTeamProvider,
@@ -12,27 +13,22 @@ import { fetchStatus } from '../../lib/webadmin/client'
 import type { CliStatus } from '../../lib/webadmin/feedbackProxy'
 import { closeAiPanel, closeHelperDialog, pageLabel, setAiFlags, toggleAiPanel, useAiPanel } from '../../lib/ai/panel'
 import { isLinkCode, unpairHelper } from '../../lib/helper/link'
+import { mayReadDocs } from '../../lib/ai/knowledge'
+import { findMaterial } from '../../lib/ai/material'
+import { isUnder, suggestions } from '../../lib/ai/suggestions'
 import { linkText } from '../../lib/helper/text'
 import { useHelper } from '../../lib/helper/useHelper'
 import { ClaudeTrouble, HelperConnected, HelperInvite, LinkTrouble } from './HelperCards'
 import HelperDialog from './HelperDialog'
-import AiMarkdown from './AiMarkdown'
-import { AskCard, settleAsk, type AskItem } from './AskCard'
+import { memory, newTalk, type ChatAi, type Item } from '../../lib/ai/chatMemory'
+import { pickAi, sameAi } from '../../lib/ai/pickAi'
+import { appPages } from '../../lib/ai/appLinks'
+import { MODULE_DEFS, findModuleDef } from '../../modules/registry'
+import AiMarkdown, { AppPages } from './AiMarkdown'
+import { AskCard, settleAsk } from './AskCard'
+import AiOff from './AiOff'
 import '../../styles/miniapp.scss'
 import '../../styles/ai-panel.scss'
-
-type Item =
-  | { kind: 'me', text: string }
-  | { kind: 'ai', text: string }
-  | { kind: 'tool', id: string, label: string, title: string, brief: string, progress: string, state: 'run' | 'ok' | 'fail', summary: string }
-  | AskItem
-  /** retry: the question to send again from the Thử lại button. */
-  | { kind: 'error', text: string, retry?: string }
-
-interface Talk { chatId: string, items: Item[] }
-// The conversation survives moving between pages and closing the panel (not a reload).
-// parked: on the web, the conversation of the AI not in use, so switching never mixes or loses the two
-const memory: Talk & { sim: WebadminSim | null, parked: Talk | null } = { chatId: crypto.randomUUID(), items: [], sim: null, parked: null }
 
 /** One tool step: plain title + what it was asked; the raw call shows on click. */
 function ToolStep({ item }: { item: Extract<Item, { kind: 'tool' }> }) {
@@ -73,9 +69,16 @@ function StepGroup({ steps, live }: { steps: Array<Extract<Item, { kind: 'tool' 
   )
 }
 
+/** On a phone the panel covers the page that a link in an answer just opened. */
+const showPage = (e: React.MouseEvent) => {
+  if ((e.target as Element).closest('.ai-app-link') && window.matchMedia('(max-width: 640px)').matches) closeAiPanel()
+}
+
+const PAGES = appPages(MODULE_DEFS)
+
 /** One answer. Memoised: while the last answer streams, earlier ones are not parsed again. */
 const AiText = memo(function AiText({ text, live }: { text: string, live: boolean }) {
-  return <div className={`ai-msg-ai${live ? ' is-live' : ''}`}><AiMarkdown text={text} /></div>
+  return <div className={`ai-msg-ai${live ? ' is-live' : ''}`} onClick={showPage}><AppPages.Provider value={PAGES}><AiMarkdown text={text} /></AppPages.Provider></div>
 })
 
 /** Characters to show this frame: drains any backlog in about 18 frames (~0.3 s), never slower than 2 per frame. */
@@ -92,10 +95,6 @@ type TeamState = { kind: 'idle' } | { kind: 'checking' } | { kind: 'error', mess
 
 const TEAM_LOGO: Record<TeamProvider, string> = { minimax: 'M', gemini: 'G', momo: 'Mo' }
 const TeamLogo = ({ p }: { p: TeamProvider }) => <span className={`ai-logo ai-logo-${p}`} aria-hidden="true">{TEAM_LOGO[p]}</span>
-
-const LOCAL_SUGGESTIONS = ['Hôm nay team của tôi có lỗi gì nhiều nhất?', 'Tóm tắt feedback người dùng viết hôm nay của app platform', 'travel 7 ngày qua có màn nào gắn block của 2 refID?']
-// The web build cannot read Webadmin yet: things that work on text the person pastes
-const TEAM_SUGGESTIONS = ['Giải thích đoạn log lỗi tôi dán vào', 'Viết giúp tôi mô tả lỗi để gửi team phụ trách', 'App Hub có những công cụ gì?']
 
 const Logo = ({ p }: { p: AiProvider }) => <span className={`ai-logo ai-logo-${p}`} aria-hidden="true">{providerLogo(p)}</span>
 
@@ -182,6 +181,11 @@ function saveWidth(w: number) {
 
 /** Trợ lý AI: one panel for all of App Hub, opened from the top bar; it slides in from the right and keeps the chat while you move between pages. */
 export default function AiPanel() {
+  // Another account: everything in the panel starts again
+  return <Panel key={useAuth().user?.email} />
+}
+
+function Panel() {
   const [state, setState] = useState<StatusState>({ kind: 'checking' })
   const [cli, setCli] = useState<CliStatus | null | undefined>(undefined)
   const [connecting, setConnecting] = useState<KeyProvider | null>(null)
@@ -191,7 +195,9 @@ export default function AiPanel() {
   const [items, setItems] = useState<Item[]>(memory.items)
   const [busy, setBusy] = useState(false)
   const panel = useAiPanel()
-  const where = pageLabel(useLocation().pathname)
+  const { pathname } = useLocation()
+  const { can } = useAuth()
+  const where = pageLabel(pathname)
   const [draft, setDraft] = useState('')
   const [settings, setSettings] = useState(false)
   const [width, setWidth] = useState(savedWidth)
@@ -217,7 +223,15 @@ export default function AiPanel() {
   // On the web the person's own AI is always Claude Code, through the helper. Once picked it stays picked when the
   // helper goes away: the team AI only takes over when they choose it
   const web = helper.web
-  const claudeSide = web && source === 'local' && chosen === 'claude_code'
+  const all = state.kind === 'ok' ? state.status : null
+  const teamStatus = team.kind === 'ok' ? team.status : null
+  const teamProviders = teamStatus?.allowed ? teamStatus.providers : []
+  const picked = pickAi({
+    web, source, chosen, teamChoice, talk: items.length ? memory.ai : null, localDown: state.kind === 'unavailable',
+    team: teamStatus ? teamProviders.map(p => p.id) : null, connected: all && AI_PROVIDERS.filter(p => all[p].connected),
+  })
+  const teamMode = picked.side === 'team'
+  const claudeSide = web && !teamMode
 
   // Only the newest check counts: an older one that answers late must not overwrite it
   const checkSeq = useRef(0)
@@ -225,7 +239,7 @@ export default function AiPanel() {
     const seq = ++checkSeq.current
     const checkTeam = () => {
       setTeam(t => (t.kind === 'ok' ? t : { kind: 'checking' }))
-      fetchTeamStatus().then(status => { if (seq === checkSeq.current) setTeam({ kind: 'ok', status }) }, (err: unknown) => { if (seq === checkSeq.current) setTeam({ kind: 'error', message: err instanceof Error ? err.message : 'Không gọi được AI của team.' }) })
+      fetchTeamStatus().then(status => { if (seq === checkSeq.current) setTeam({ kind: 'ok', status }) }, (err: unknown) => { if (seq === checkSeq.current) setTeam(t => t.kind === 'ok' ? t : { kind: 'error', message: err instanceof Error ? err.message : 'Không gọi được AI của team.' }) })
     }
     // The team AI is asked for everywhere: the web has nothing else, and yarn dev shows it first when it is on
     checkTeam()
@@ -320,7 +334,16 @@ export default function AiPanel() {
 
   const send = async (text: string, again = false) => {
     const t = text.trim()
-    if (!t || busy || (web && (claudeSide ? !!trouble : !teamActive))) return
+    if (!t || busy || trouble || (teamMode && !teamActive)) return
+    const ai: ChatAi = teamMode && teamActive ? `team:${teamActive}` : `own:${active}`
+    let before = items
+    if (items.length && !sameAi(memory.ai, ai)) {
+      newChat()
+      before = [{ kind: 'note', text: `Cuộc trò chuyện mới với ${name}. Nội dung cũ không gửi sang đây.` }]
+      setItems(before)
+      again = false
+    }
+    memory.ai = ai
     if (!again) setDraft('')
     setBusy(true)
     stick.current = true
@@ -328,6 +351,7 @@ export default function AiPanel() {
     const controller = new AbortController()
     abort.current = controller
     let thought = ''
+    let failed = false
     const onEvent = (e: ChatEvent) => {
       if (e.type === 'text') {
         setPhase('Đang viết câu trả lời')
@@ -353,16 +377,24 @@ export default function AiPanel() {
       else if (e.type === 'done') setState(s => (s.kind === 'ok' ? { kind: 'ok', status: { ...s.status, [active]: { ...s.status[active], todayUsd: e.todayUsd, todayTurns: e.todayTurns, todayTokens: e.todayTokens } } } : s))
     }
     try {
+      // App Hub's own text for this question: it goes along once, and is not part of the conversation
+      setPhase('Đang tìm tài liệu')
+      const provider = teamMode && teamActive ? teamActive : active
+      const asked = before.filter((i): i is Extract<Item, { kind: 'me' }> => i.kind === 'me')
+      const material = await findMaterial({ question: t, previous: (again ? asked.slice(0, -1) : asked).pop()?.text, pathname, can, provider })
+      if (controller.signal.aborted) return
+      setPhase('')
       if (teamMode && teamActive) {
         // The server keeps nothing: send the conversation so far (text only), with this question last
         // Questions that got no answer (an error) are left out, so a retried question is not sent twice
-        const said = items.filter((i): i is Extract<Item, { kind: 'me' | 'ai' }> => i.kind === 'me' || i.kind === 'ai')
+        const said = before.filter((i): i is Extract<Item, { kind: 'me' | 'ai' }> => i.kind === 'me' || i.kind === 'ai')
         const history: TeamTurn[] = said.filter((i, n) => i.kind === 'ai' || said[n + 1]?.kind === 'ai')
           .map(i => ({ role: i.kind === 'me' ? 'user' : 'assistant', text: i.text }))
-        await streamTeamChat(teamActive, [...history, { role: 'user', text: t }], where, onEvent, controller.signal)
+        await streamTeamChat(teamActive, [...history, { role: 'user', text: t }], where, onEvent, controller.signal, material)
       }
-      else await streamChat(active, memory.chatId, t, share, simMode, where, onEvent, controller.signal)
+      else await streamChat(active, memory.chatId, t, share, simMode, where, onEvent, controller.signal, material)
     } catch (e) {
+      failed = true
       flushText()
       // The connection card under the chat says what is wrong; here only that this question has no full answer
       const cut = web && e instanceof AiError && isLinkCode(e.code)
@@ -379,8 +411,8 @@ export default function AiPanel() {
       setBusy(false)
       setPhase('')
       abort.current = null
-      // Claude Code: also its model and sign-in, which a turn can change
-      if (!teamMode && active === 'claude_code') void refresh()
+      // Claude Code: also its model and sign-in, which a turn can change. Failed: the AI may have been switched off
+      if (failed || (!teamMode && active === 'claude_code')) void refresh()
       else fetchStatus().then(setCli, () => undefined)
     }
   }
@@ -396,7 +428,7 @@ export default function AiPanel() {
     cancelAnimationFrame(typer.current.frame)
     typer.current = { pending: '', frame: 0 }
     if (!web || claudeSide) resetChat(memory.chatId).catch(() => undefined)
-    memory.chatId = crypto.randomUUID()
+    Object.assign(memory, newTalk())
     setItems([])
   }
 
@@ -406,9 +438,10 @@ export default function AiPanel() {
     abort.current?.abort()
     cancelAnimationFrame(typer.current.frame)
     typer.current = { pending: '', frame: 0 }
-    const next = memory.parked ?? { chatId: crypto.randomUUID(), items: [] }
-    memory.parked = { chatId: memory.chatId, items: items.map(i => settleAsk(i, 'stopped')) }
+    const next = memory.parked ?? newTalk()
+    memory.parked = { chatId: memory.chatId, items: items.map(i => settleAsk(i, 'stopped')), ai: memory.ai }
     memory.chatId = next.chatId
+    memory.ai = next.ai
     setItems(next.items)
     const local = to === 'claude'
     setSource(local ? 'local' : 'team'); saveSource(local ? 'local' : 'team')
@@ -427,28 +460,28 @@ export default function AiPanel() {
     navigator.clipboard?.writeText(SETUP_SENTENCE).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }, () => undefined)
   }
 
-  const all = state.kind === 'ok' ? state.status : null
-  // The AI in use: the one picked last if it is still connected, else the first with a key.
-  // Claude Code spends the person's own quota, so it is never used until they pick it.
-  const active: AiProvider = all && chosen && all[chosen].connected ? chosen : (all && KEY_PROVIDERS.find(p => all[p].connected)) || chosen || 'claude'
+  const active = picked.own
   const status = all ? all[active] : null
   const progress = busy ? [...items].reverse().find((i): i is Extract<Item, { kind: 'tool' }> => i.kind === 'tool' && i.state === 'run')?.progress ?? '' : ''
-  const teamStatus = team.kind === 'ok' ? team.status : null
-  const teamProviders = teamStatus?.allowed ? teamStatus.providers : []
-  // yarn dev: the team AI when it is on for this person, unless they chose their own key
-  // Web (no local proxy): the team AI, unless they picked Claude Code
-  const teamMode = web ? !claudeSide && team.kind !== 'idle' : (state.kind === 'unavailable' && team.kind !== 'idle') || (state.kind === 'ok' && teamProviders.length > 0 && source === 'team')
   // yarn dev with both: the gear can switch between the team AI and the personal key
   const canSwitch = !web && state.kind === 'ok' && teamProviders.length > 0
-  const teamActive: TeamProvider | null = teamProviders.find(p => p.id === teamChoice)?.id ?? teamProviders[0]?.id ?? null
+  const teamActive = picked.team
   const linked = web && helper.link === 'ready'
   const toTeam = teamActive ? () => { switchSide('team'); setSettings(false) } : undefined
   // What stops Claude Code from answering on the web; the conversation stays on screen above it
-  const trouble = !claudeSide || state.kind === 'checking' ? null
+  const others = [
+    ...teamProviders.filter(p => !teamMode || p.id !== teamActive).map(p => ({ name: p.name, use: () => pickTeam(p.id) })),
+    ...(canSwitch && teamMode ? [{ name: 'AI của riêng bạn', use: () => useOwnKey() }] : []),
+  ]
+  const off = teamMode ? picked.off : null
+  const trouble = off && teamStatus?.allowed && teamProviders.length
+    ? <AiOff title={`${TEAM_PROVIDER_NAME[off]} không còn bật cho team`} text="Chọn AI khác để hỏi tiếp." keptChat={items.length > 0} others={others} onRetry={refresh} />
+    : !web && !teamMode && state.kind === 'unavailable' ? <AiOff title={`Chưa gọi được ${providerName(active)}`} text={state.message} keptChat={items.length > 0} others={others} onRetry={refresh} />
+    : !claudeSide || state.kind === 'checking' ? null
     : !linked ? <LinkTrouble link={helper.link} from="panel" keptChat={items.length > 0} onTeam={toTeam} />
       : !all ? <p className="notice notice-warning hp-text" role="alert">{state.kind === 'unavailable' ? state.message : ''} <button type="button" className="btn btn-outline btn-sm" onClick={() => void refresh()}>Thử lại</button></p>
         : !status?.connected ? <ClaudeTrouble installed={all.claudeCode.installed} onRetry={refresh} onTeam={toTeam} /> : null
-  const name = teamMode ? (teamActive ? TEAM_PROVIDER_NAME[teamActive] : 'AI') : providerName(active)
+  const name = teamMode ? (teamActive ?? off ? TEAM_PROVIDER_NAME[(teamActive ?? off)!] : 'AI') : providerName(active)
   // In debug mode the card follows the pretend state, not the real CLI
   const shown = sim ?? cli
   const cliReady = !!shown?.installed && shown.loggedIn && !shown.expired
@@ -462,7 +495,7 @@ export default function AiPanel() {
   const pickTeam = (p: TeamProvider) => {
     if (claudeSide) {
       // Back to the team AI's own conversation; another team AI than last time starts a new one
-      if (p !== teamActive) memory.parked = null
+      if (memory.parked && !sameAi(memory.parked.ai, `team:${p}`)) memory.parked = null
       switchSide('team'); setTeamChoice(p); saveTeamProvider(p); setSettings(false)
       return
     }
@@ -509,7 +542,8 @@ export default function AiPanel() {
 
   const pick = (p: KeyProvider) => {
     if (!all?.[p].connected) { setConnecting(p); return }
-    if (p !== active) { newChat(); setChosen(p); saveProvider(p) }
+    if (p !== active || teamMode) { newChat(); setChosen(p); saveProvider(p) }
+    setSource('local'); saveSource('local')
   }
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -532,7 +566,7 @@ export default function AiPanel() {
     setWidth(w => { const next = clampWidth(w + step); saveWidth(next); return next })
   }
 
-  const chatReady = (claudeSide ? state.kind !== 'checking' || items.length > 0 : teamMode ? !!teamActive : !!status?.connected) && !settings
+  const chatReady = (claudeSide ? state.kind !== 'checking' || items.length > 0 : teamMode ? !!teamActive || !!trouble : !!status?.connected || !!trouble) && !settings
 
   const invite = linked
     ? <HelperConnected status={all} cli={cli} inUse={claudeSide} busy={busy} onChat={() => { switchSide('claude'); setSettings(false) }} onWebadmin={askWebadmin} onRecheck={refresh} onUnpair={unpair} />
@@ -563,7 +597,7 @@ export default function AiPanel() {
       )}
 
       {state.kind === 'checking' && !settings && !chatReady && !(web && teamMode) && <p className="fl-muted ai-panel-pad">Đang kiểm tra…</p>}
-      {state.kind === 'unavailable' && !teamMode && !web && <p className="notice notice-warning ai-panel-pad" role="alert">{state.message}</p>}
+      {state.kind === 'unavailable' && !teamMode && !web && settings && <p className="notice notice-warning ai-panel-pad" role="alert">{state.message}</p>}
 
       {web && settings && (
         <div className="ai-panel-scroll ai-settings">
@@ -598,7 +632,7 @@ export default function AiPanel() {
           <h2>{teamStatus.reason === 'not_signed_in' ? 'Phiên đăng nhập đã hết' : 'Chưa có AI nào được bật cho bạn'}</h2>
           <p className="fl-muted">{teamStatus.reason === 'not_signed_in'
             ? 'Tải lại trang để đăng nhập App Hub, rồi mở lại Trợ lý AI.'
-            : 'AI của team chỉ dành cho người có quyền Quản lý Miniapp. Nhờ owner hoặc admin App Hub cấp quyền ở trang Thành viên và quyền.'}</p>
+            : 'AI của team chỉ dành cho người có quyền Manager ở Miniapp. Nhờ owner hoặc admin App Hub cấp quyền ở trang Thành viên & quyền.'}</p>
           {web && teamStatus.reason !== 'not_signed_in' && <><p className="fl-muted ai-note">hoặc dùng AI của riêng bạn</p><div className="ai-empty-card hp-stack">{invite}</div></>}
         </section>
       )}
@@ -631,8 +665,8 @@ export default function AiPanel() {
       {all && !web && !teamMode && !status?.connected && !settings && (
         <section className="ai-empty ai-panel-scroll">
           <Icon name="bot" size={28} />
-          <h2>Chưa kết nối AI nào</h2>
-          <p className="fl-muted">Kết nối một AI bằng API key của bạn để hỏi về feedback, log, mini app ngay tại đây.</p>
+          <h2>{chosen && chosen !== 'claude_code' ? `Chưa kết nối ${providerName(chosen)}` : 'Chưa kết nối AI nào'}</h2>
+          <p className="fl-muted">Kết nối một AI bằng API key của bạn để hỏi về App Hub, Cornerstone, đo hiệu năng, feedback ngay tại đây.</p>
           <AiMenu status={all} onPick={pick} label="Chọn AI" />
           <p className="fl-muted ai-note">hoặc</p>
           <div className="ai-empty-card"><ClaudeCodeCard status={all} active={false} onUse={useClaudeCode} onRecheck={refresh} /></div>
@@ -719,11 +753,11 @@ export default function AiPanel() {
         <>
           <div className="ai-chat-body ai-panel-scroll" aria-live="polite" ref={body}
             onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}>
-            {!items.length && !trouble && (
+            {!items.length && !trouble && (teamMode || shown !== undefined) && (
               <div className="ai-chat-empty">
-                {teamMode && <p className="fl-muted ai-note">AI của team chưa đọc được dữ liệu Webadmin (feedback, log). Dán nội dung vào chat để AI phân tích.</p>}
+                {teamMode && isUnder(pathname, '/miniapp') && <p className="fl-muted ai-note">AI của team chưa đọc được dữ liệu Webadmin (feedback, log). Dán nội dung vào chat để AI phân tích.</p>}
                 <p className="fl-muted">Thử hỏi:</p>
-                {(teamMode ? TEAM_SUGGESTIONS : LOCAL_SUGGESTIONS).map(q => (
+                {suggestions(pathname, { webadmin: !teamMode && cliReady, userText: share, docs: mayReadDocs(teamMode && teamActive ? teamActive : active), can: id => !!findModuleDef(id)?.basePath && can(id, 'view') }).map(q => (
                   <button key={q} type="button" className="ai-suggest" onClick={() => send(q)} disabled={busy}>{q}</button>
                 ))}
               </div>
@@ -737,6 +771,7 @@ export default function AiPanel() {
                 const steps = items.slice(i, end + 1) as Array<Extract<Item, { kind: 'tool' }>>
                 return <StepGroup key={i} steps={steps} live={busy && end === items.length - 1} />
               }
+              if (item.kind === 'note') return <p key={i} className="fl-muted ai-note">{item.text}</p>
               if (item.kind === 'me') return <div key={i} className="ai-msg-me">{item.text}</div>
               if (item.kind === 'ai') return <AiText key={i} text={item.text} live={busy && i === items.length - 1} />
               if (item.kind === 'error') return (
@@ -756,7 +791,7 @@ export default function AiPanel() {
             </button>
           )}
           <form className="ai-chat-foot" onSubmit={e => { e.preventDefault(); send(draft) }}>
-            <textarea ref={input} value={draft} rows={2} placeholder={teamMode ? `Hỏi ${name}, hoặc dán đoạn log, mô tả lỗi…` : `Hỏi ${name} về feedback, log, mini app…`} aria-label={`Tin nhắn cho ${name}`} disabled={busy || !!trouble}
+            <textarea ref={input} value={draft} rows={2} placeholder={teamMode ? `Hỏi ${name} về App Hub, hoặc dán đoạn log, mô tả lỗi…` : `Hỏi ${name} về App Hub, Cornerstone, feedback…`} aria-label={`Tin nhắn cho ${name}`} disabled={busy || !!trouble}
               onChange={e => setDraft(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft) } }} />
             {busy
@@ -767,7 +802,7 @@ export default function AiPanel() {
         </>
       )}
 
-      {connecting && <ConnectDialog provider={connecting} onClose={() => setConnecting(null)} onConnected={() => { newChat(); setChosen(connecting); saveProvider(connecting); setConnecting(null); setSettings(false); refresh() }} />}
+      {connecting && <ConnectDialog provider={connecting} onClose={() => setConnecting(null)} onConnected={() => { newChat(); setSource('local'); saveSource('local'); setChosen(connecting); saveProvider(connecting); setConnecting(null); setSettings(false); refresh() }} />}
     </aside>
     {/* Outside the panel: pages open it too, while the panel is closed */}
     {panel.helperDialog && <HelperDialog title={panel.helperDialog === 'panel' ? 'Bật Claude Code' : 'Kết nối máy của bạn'} onClose={closeHelperDialog} onPaired={onPaired} />}

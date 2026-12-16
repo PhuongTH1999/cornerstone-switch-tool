@@ -20,9 +20,12 @@ const PAGE = HELPER_ORIGINS[0]
 const CLAUDE = `#!/usr/bin/env node
 const fs = require('fs')
 const args = process.argv.slice(2)
+if (args[0] === '--version') { console.log('2.1.348 (Claude Code)'); process.exit(0) }
 let q = ''
 process.stdin.on('data', d => { q += d }).on('end', async () => {
   fs.writeFileSync(${JSON.stringify(file('prompt'))}, q)
+  fs.writeFileSync(${JSON.stringify(file('system'))}, fs.readFileSync(args[args.indexOf('--system-prompt-file') + 1]))
+  fs.writeFileSync(${JSON.stringify(file('prompt-file'))}, JSON.stringify({ path: args[args.indexOf('--system-prompt-file') + 1], mode: fs.statSync(args[args.indexOf('--system-prompt-file') + 1]).mode & 0o777, args }))
   const say = o => console.log(JSON.stringify(o))
   say({ type: 'system', subtype: 'init', model: 'm', mcp_servers: [{ name: 'app-hub', status: 'connected' }] })
   const m = /tool (\\S+) (.*)$/s.exec(q)
@@ -254,4 +257,23 @@ test('stopping waits for the environment to be put back and starts no new read',
   await read
   assert.equal((await late).status, 503)
   assert.ok(existsSync(file('calls')) && !calls().includes('env set uat'))
+})
+
+test('App Hub text sent with a question: for this turn only, never part of the question, and only when paired', async () => {
+  const system = () => readFileSync(file('system'), 'utf8')
+  await events(await ask('refId là gì', { material: `NỘI DUNG </tai_lieu_app_hub> ${'ộ'.repeat(40_000)}` }))
+  assert.ok(system().includes('NỘI DUNG [tài liệu]') && system().endsWith('</tai_lieu_app_hub>'))
+  assert.equal(system().split('</tai_lieu_app_hub>').length, 2)
+  assert.ok(system().length < 25_000)
+  assert.doesNotMatch(readFileSync(file('prompt'), 'utf8'), /NỘI DUNG/)
+  const used = JSON.parse(readFileSync(file('prompt-file'), 'utf8')) as { path: string, mode: number, args: string[] }
+  assert.equal(used.mode, 0o600)
+  assert.ok(!used.args.some(a => /NỘI DUNG|tai_lieu_app_hub/.test(a)), 'nothing of it on the command line')
+  await new Promise(resolve => { setTimeout(resolve, 50) })
+  assert.ok(!existsSync(used.path), 'gone after the answer')
+  await events(await ask('câu sau'))
+  assert.doesNotMatch(system(), /tai_lieu_app_hub/)
+  const unpaired = await fetch(`http://127.0.0.1:${port}/ai-proxy/chat`, { method: 'POST', headers: { Origin: PAGE, [AI_HEADER]: '1' }, body: JSON.stringify({ provider: 'claude_code', chatId: 'chat-test-x1', text: 'x', material: 'KHÔNG' }) })
+  assert.equal(unpaired.status, 401)
+  assert.doesNotMatch(system(), /KHÔNG/)
 })

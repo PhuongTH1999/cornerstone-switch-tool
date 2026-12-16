@@ -3,9 +3,9 @@
 // Claude Code reaches App Hub's tools over MCP at /ai-proxy/mcp, with a pass that only works while the question runs.
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ACTION_TOOLS, AI_HEADER, AI_PROXY_PATH, isPassingError, type ChatEvent } from '../src/lib/ai/aiRules'
@@ -20,7 +20,7 @@ import { keep } from './children'
 const WORK_DIR = join(homedir(), '.app-hub', 'claude-code')
 
 /** The installer puts claude in ~/.local/bin, which is not always on the PATH yarn dev got. */
-function claudeBin(): string {
+export function claudeBin(): string {
   const local = join(homedir(), '.local', 'bin', 'claude')
   return existsSync(local) ? local : 'claude'
 }
@@ -28,7 +28,7 @@ function claudeBin(): string {
 const ask = (args: string[]) => new Promise<{ missing: boolean, stdout: string }>(resolve => {
   execFile(claudeBin(), args, { timeout: 15_000, env: claudeCodeEnv(process.env) as NodeJS.ProcessEnv }, (error, stdout) => {
     resolve({ missing: (error as NodeJS.ErrnoException | null)?.code === 'ENOENT', stdout: String(stdout ?? '') })
-  })
+  }).stdin?.end()
 })
 
 /** Is Claude Code on this machine and signed in? */
@@ -92,7 +92,11 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ session: stri
   const failed = { session: t.session, tokens: 0 }
   t.emit({ type: 'status', text: 'Đang mở Claude Code trên máy' })
   await mkdir(WORK_DIR, { recursive: true, mode: 0o700 })
+  // Asked every time: it may have been updated while this runs
+  const version = parseClaudeVersion((await ask(['--version'])).stdout)
   if (t.signal.aborted) return failed
+  // Only this person can open the folder; it is gone again when the answer is done
+  const promptDir = await mkdtemp(join(tmpdir(), 'app-hub-prompt-'))
   // Claude Code often reads a result, then thinks again: the line under the chat says so between steps
   running.set(token, async (name, input, id) => {
     const r = await t.callTool(name, input, id)
@@ -102,8 +106,10 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ session: stri
   let result: Extract<CliEvent, { type: 'result' }> | null = null
   let stderr = ''
   try {
+    const systemFile = join(promptDir, 'system.txt')
+    await writeFile(systemFile, t.system, { mode: 0o600, flag: 'wx' })
     const exit = await new Promise<{ missing: boolean, code: number | null }>(resolve => {
-      const child = keep(spawn(claudeBin(), claudeCodeArgs({ system: t.system, mcpUrl: `http://${t.host}${AI_PROXY_PATH}${MCP_ROUTE}`, headers: { [AI_HEADER]: '1' }, session: t.session }), {
+      const child = keep(spawn(claudeBin(), claudeCodeArgs({ systemFile, mcpUrl: `http://${t.host}${AI_PROXY_PATH}${MCP_ROUTE}`, headers: { [AI_HEADER]: '1' }, session: t.session, version }), {
         cwd: WORK_DIR, env: claudeCodeEnv(process.env, token) as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'], signal: t.signal,
       }))
       let buffer = ''
@@ -153,5 +159,6 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ session: stri
     return { session: t.session, tokens }
   } finally {
     running.delete(token)
+    await rm(promptDir, { recursive: true, force: true }).catch(() => undefined)
   }
 }

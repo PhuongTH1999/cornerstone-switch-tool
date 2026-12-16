@@ -1,0 +1,122 @@
+/* "Dev setup": the row on Home and the setup page. */
+
+.setup-status { display: inline-flex; align-items: flex-start; gap: 5px; color: var(--text-muted); font-size: var(--text-sm); line-height: 20px;
+  svg { flex: none; margin-top: 3px; }
+  &.is-ok { color: var(--success); font-weight: 600; }
+  &.is-half { color: var(--warning); font-weight: 600; }
+}
+
+/* ---------- Home ---------- */
+.hub-container.setup-home { padding-top: var(--space-5); }
+.setup-home + .hub-modules { padding-top: 40px; }
+.setup-top { display: flex; align-items: center; justify-content: space-between; gap: 2px 6px; margin-bottom: 2px;
+  h2 { font-size: var(--text-lg); }
+  // Folded: the button covers the row, so a click anywhere opens it
+  &.is-folded { position: relative; margin-bottom: 0; border-radius: var(--radius); }
+  &.is-folded:hover { background: var(--surface-2); }
+  &.is-folded .setup-fold::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+}
+.setup-state { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.setup-lead { margin: 0 0 var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); }
+.setup-acts { display: flex; align-items: center; gap: 4px;
+  a { display: inline-flex; align-items: center; height: 30px; padding: 0 8px; border-radius: var(--radius); font-size: var(--text-sm); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  a:hover { text-decoration: underline; }
+}
+.setup-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); list-style: none;
+  li + li { border-left: 1px solid var(--border); }
+  a { display: flex; flex-direction: column; gap: 2px; height: 100%; padding: 14px 18px; border-radius: inherit; color: var(--text); text-decoration: none; transition: var(--transition); }
+  li { border-radius: 0; }
+  li:first-child { border-radius: 11px 0 0 11px; }
+  li:last-child { border-radius: 0 11px 11px 0; }
+  a:hover { background: var(--surface-2); }
+  b { font-weight: 600; }
+  small { color: var(--text-muted); font-size: var(--text-xs); line-height: 18px; }
+  .setup-status { margin-top: auto; padding-top: 6px; }
+}
+
+/* ---------- The page ---------- */
+.setup-page { padding-top: 26px; }
+.setup-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); margin-bottom: var(--space-4);
+  p { margin-top: 4px; color: var(--text-secondary); }
+  a { font-weight: 600; text-decoration: none; }
+}
+.setup-pair { flex: none; max-width: 320px; padding: 12px 16px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
+  label { display: block; margin-bottom: 6px; font-size: var(--text-sm); font-weight: 600; }
+  > div { display: flex; gap: 8px; }
+  .hp-code { flex: 1; width: 168px; min-width: 0; min-height: 0; height: 40px; padding: 0 4px 0 12px; border-width: 1px; background: var(--surface); font-size: 18px; letter-spacing: 0.22em; }
+  .btn { flex: none; height: 40px; }
+  p { margin-top: 6px; font-size: var(--text-sm); }
+  .hp-code-error { color: var(--danger); }
+}
+.setup-linked { display: flex; flex: none; align-items: center; gap: var(--space-4); max-width: 420px;
+  small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+  .is-old { color: var(--warning); }
+  .btn { flex: none; }
+}
+.setup-note { margin-bottom: var(--space-4); }
+// Commands on this page are part of the list, not a dark Terminal box
+.setup-card, .setup-remove {
+  .hp-cmd { padding: 5px 5px 5px 14px; color: var(--text); }
+  .hp-cmd code { font-size: var(--text-sm); line-height: 20px; }
+  .hp-cmd .btn { border-color: var(--border-strong); background: var(--surface); color: var(--text); }
+  .hp-cmd .btn:hover:not(:disabled) { border-color: var(--border-bright); background: var(--surface-2); }
+}
+.setup-remove { margin-top: var(--space-6); color: var(--text-muted); font-size: var(--text-sm);
+  summary { width: fit-content; cursor: pointer; }
+  p { margin: 8px 0; color: var(--text-secondary); }
+  .hp-cmd { max-width: 620px; background: var(--surface); }
+}
+.setup-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.setup-card { display: grid; grid-template-columns: 290px 160px minmax(0, 1fr); gap: 4px 20px; align-items: center; padding: 12px 16px 12px 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); scroll-margin: calc(var(--navbar-height) + var(--space-4)) 0 var(--space-4);
+  // Opened from its tile on Home
+  &:focus { outline: 2px solid var(--primary-text); outline-offset: 1px; }
+  &.is-half { border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); }
+  &.is-all { margin-bottom: 8px; border-color: color-mix(in srgb, var(--primary-text) 16%, var(--border)); background: color-mix(in srgb, var(--primary-text) 4%, var(--surface)); }
+  h2 { font-family: var(--font-ui); font-size: var(--text-md); font-weight: 600; letter-spacing: 0; line-height: 22px; }
+  .setup-name p { color: var(--text-muted); font-size: var(--text-sm); line-height: 20px; }
+  .setup-name .setup-by { color: var(--text-secondary); }
+  .setup-by .tag { padding-block: 0; }
+  // Light here: a column of black boxes would be louder than the code box
+  .hp-cmd { grid-column: 3; background: var(--surface-2); }
+  &.is-all .hp-cmd { background: var(--surface); }
+}
+.setup-perf { grid-column: 3; min-width: 0; margin-top: 4px; color: var(--text-secondary); font-size: var(--text-sm); line-height: 20px;
+  > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .btn { flex: none; }
+  .btn-outline { background: var(--surface); }
+  // One line, but selecting it takes the whole code
+  p { display: flex; gap: 6px; margin-top: 4px; white-space: nowrap; }
+  p code { overflow: hidden; min-width: 0; text-overflow: ellipsis; user-select: all; }
+}
+.setup-perf-error { color: var(--danger); }
+.setup-phones { margin: 0; padding: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 22px; list-style: none;
+  b { color: var(--text); font-weight: 600; }
+  em { color: var(--warning); font-style: normal; font-weight: 600; }
+}
+
+@media (max-width: 900px) {
+  .setup-head { flex-direction: column; align-items: stretch; gap: 14px; }
+  .setup-pair { max-width: none; }
+  .setup-linked { justify-content: space-between; max-width: none; }
+  .setup-card { grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: start; padding: 14px 16px;
+    .setup-name { display: contents; }
+    h2 { grid-column: 1; grid-row: 1; }
+    .setup-status { grid-column: 2; grid-row: 1; line-height: 22px; }
+    &.is-half .setup-status { grid-column: 1 / -1; grid-row: 2; }
+    .setup-name p { grid-column: 1 / -1; }
+    .hp-cmd, .setup-phones, .setup-perf { grid-column: 1 / -1; margin-top: 8px; }
+  }
+}
+@media (max-width: 768px) {
+  .setup-page { padding-top: var(--space-5); }
+  .hub-container.setup-home { padding-top: var(--space-4); }
+  .setup-home + .hub-modules { padding-top: var(--space-6); }
+  .setup-top:not(.is-folded) { flex-wrap: wrap; }
+  .setup-top:not(.is-folded) .setup-acts { width: 100%; margin-left: -8px; }
+  .setup-tiles { grid-template-columns: minmax(0, 1fr);
+    li + li { border-top: 1px solid var(--border); border-left: 0; }
+    a { gap: 0; min-height: 44px; padding: 10px 16px; }
+    li:first-child { border-radius: 11px 11px 0 0; }
+    li:last-child { border-radius: 0 0 11px 11px; }
+  }
+}

@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from '../components/Icon'
+import ModuleEntryLink from '../components/ModuleEntryLink'
+import SetupRow from '../components/setup/SetupRow'
 import { displayName, useAuth } from '../context/AuthContext'
 import { LEVEL_LABEL, ROLE_LABEL } from '../lib/hubApi'
 import { STATUS_LABEL, useHubModules, type HubModuleView } from '../modules/registry'
@@ -26,12 +28,14 @@ function greetingName(name: string) {
 function statusTag(module: HubModuleView) {
   if (module.availability === 'soon') return <span className="tag">{STATUS_LABEL.planned}</span>
   if (module.availability === 'locked') return <span className="tag tag-warning"><Icon name="lock" size={12} /> Chưa có quyền</span>
-  if (module.preview) return <span className="tag tag-warning" title="Mảng chưa mở cho mọi người; chỉ owner và admin xem trước được">Xem trước</span>
+  if (module.preview) return <span className="tag tag-warning" title="Domain chưa mở cho mọi người; chỉ owner và admin xem trước được">Xem trước</span>
   return <span className={`tag ${module.status === 'beta' ? 'tag-info' : 'tag-success'}`}>{STATUS_LABEL[module.status]}</span>
 }
 
 function ModuleCard({ module }: { module: HubModuleView }) {
   const open = module.availability === 'open'
+  // Tabs into another module show even when this module has no pages yet (Promotion → Benchmark)
+  const links = module.tabs.filter(tab => !tab.end && (open || tab.opensModule))
   return (
     <article className={`hub-module hub-module-${module.availability}`}>
       <div className="hub-module-head">
@@ -41,18 +45,20 @@ function ModuleCard({ module }: { module: HubModuleView }) {
       </div>
       <p className="hub-module-desc">{module.description || 'Đang cập nhật mô tả.'}</p>
 
-      {open && module.tabs.length > 1 && (
+      {links.length > 0 && (
         <div className="hub-module-tabs">
-          {module.tabs.filter(tab => !tab.end).map(tab => <Link key={tab.to} to={tab.to}>{tab.label}</Link>)}
+          {links.map(tab => tab.opensModule
+            ? <ModuleEntryLink key={tab.to} tab={tab} from={module.id} />
+            : <Link key={tab.to} to={tab.to}>{tab.label}</Link>)}
         </div>
       )}
 
       <div className="hub-module-foot">
-        {module.availability === 'soon' && <span>Mảng đang được chuẩn bị.</span>}
-        {module.availability === 'locked' && <span>Nhờ owner hoặc người quản lý mảng cấp quyền.</span>}
+        {module.availability === 'soon' && <span>Domain đang được chuẩn bị.</span>}
+        {module.availability === 'locked' && <span>Nhờ owner hoặc Manager của domain cấp quyền.</span>}
         {open && <>
           <span>Quyền của bạn: <strong>{LEVEL_LABEL[module.level]}</strong></span>
-          <Link to={module.basePath!} className="hub-module-cta" tabIndex={-1} aria-hidden="true">Vào mảng <Icon name="arrow" size={14} /></Link>
+          <Link to={module.basePath!} className="hub-module-cta" tabIndex={-1} aria-hidden="true">Vào domain <Icon name="arrow" size={14} /></Link>
         </>}
       </div>
     </article>
@@ -72,8 +78,8 @@ export default function HomePage() {
   const visible = modules.filter(module => filter === 'all' || module.availability === filter)
   const filters: { id: Filter, label: string }[] = [
     { id: 'all', label: 'Tất cả' },
-    { id: 'open', label: 'Vào được' },
-    { id: 'soon', label: 'Sắp có' },
+    { id: 'open', label: 'Có quyền' },
+    { id: 'soon', label: 'Sắp ra mắt' },
   ]
 
   return (
@@ -82,13 +88,13 @@ export default function HomePage() {
         <div className="hub-container hub-hero-inner">
           <div className="hub-hero-text">
             <p className="hub-hero-greeting">{greeting()}, {greetingName(displayName(user))}</p>
-            <h1 id="hub-title">Công cụ nội bộ của App Team, gom về một chỗ</h1>
-            <p className="hub-hero-lead">Mỗi mảng có không gian riêng: công cụ, tài liệu và số liệu. Chọn một mảng bên dưới để bắt đầu.</p>
+            <h1 id="hub-title">Nền tảng công cụ nội bộ của App Team</h1>
+            <p className="hub-hero-lead">Mỗi domain có workspace riêng: tool, docs và metrics. Chọn một domain để bắt đầu.</p>
           </div>
 
           <aside className="hub-access-card" aria-labelledby="hub-access-title">
             <div className="hub-access-head">
-              <h2 id="hub-access-title">Quyền của bạn</h2>
+              <h2 id="hub-access-title">Phân quyền</h2>
               {user && <span className={`badge badge-${user.hub_role === 'member' ? 'guest' : user.hub_role}`}>{ROLE_LABEL[user.hub_role]}</span>}
             </div>
             <ul className="hub-access-list">
@@ -96,26 +102,28 @@ export default function HomePage() {
                 <li key={module.id}>
                   <span className="hub-access-name"><Icon name={module.icon} size={16} />{module.name}</span>
                   <span className={`hub-level hub-level-${module.availability === 'soon' ? 'soon' : module.level}`}>
-                    {module.availability === 'soon' ? STATUS_LABEL.planned : LEVEL_LABEL[module.level]}
+                    {module.availability === 'soon' ? 'Chưa mở' : LEVEL_LABEL[module.level]}
                   </span>
                 </li>
               ))}
             </ul>
             <div className="hub-access-links">
               <Link to="/profile">Xem chi tiết</Link>
-              {canManageMembers && <Link to="/members">Quản lý thành viên</Link>}
+              {canManageMembers && <Link to="/members">Thành viên & quyền</Link>}
             </div>
           </aside>
         </div>
       </section>
 
+      <SetupRow />
+
       <section className="hub-container hub-modules" aria-labelledby="hub-modules-title">
         <div className="hub-modules-head">
           <div>
-            <h2 id="hub-modules-title">Các mảng</h2>
-            <p>Chọn một mảng để vào không gian làm việc của mảng đó.</p>
+            <h2 id="hub-modules-title">Domains</h2>
+            <p>Chọn một domain để mở workspace của domain đó.</p>
           </div>
-          <div className="hub-filter" role="group" aria-label="Lọc mảng">
+          <div className="hub-filter" role="group" aria-label="Lọc domain">
             {filters.map(item => (
               <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
                 {item.label} <span className="hub-filter-count">{counts[item.id]}</span>
@@ -126,7 +134,7 @@ export default function HomePage() {
 
         {visible.length > 0
           ? <div className="hub-module-grid">{visible.map(module => <ModuleCard key={module.id} module={module} />)}</div>
-          : <p className="hub-empty">{filter === 'open' ? 'Bạn chưa vào được mảng nào. Nhờ owner hoặc người quản lý mảng cấp quyền.' : 'Không có mảng nào.'}</p>}
+          : <p className="hub-empty">{filter === 'open' ? 'Bạn chưa vào được domain nào. Nhờ owner hoặc Manager của domain cấp quyền.' : 'Không có domain nào.'}</p>}
       </section>
     </main>
   )

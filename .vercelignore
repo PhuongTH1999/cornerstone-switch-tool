@@ -1,0 +1,9 @@
+# What `vercel` must not upload. It does not read .gitignore.
+.env*
+.*-token
+*.pem
+*.key
+*.keystore
+.idea
+.claude
+/scan

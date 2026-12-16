@@ -1560,8 +1560,8 @@ $dbg-types: (nav: var(--fl-c5), bridge: var(--fl-c7), api: var(--info), render: 
   p { margin: 0; }
 }
 .ai-suggest {
-  padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--primary); font: inherit; font-size: var(--text-sm); cursor: pointer; text-align: left;
-  &:hover:not(:disabled) { border-color: var(--primary); }
+  padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--primary-text); font: inherit; font-size: var(--text-sm); cursor: pointer; text-align: left;
+  &:hover:not(:disabled) { border-color: var(--primary-text); }
   &:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 }
 .ai-msg-me { align-self: flex-end; max-width: 80%; padding: 8px 12px; border-radius: 12px 12px 2px 12px; background: color-mix(in srgb, var(--primary) 22%, transparent); white-space: pre-wrap; }

@@ -261,6 +261,11 @@ export async function proxyFetch(path: string, init: RequestInit = {}): Promise<
     localProxy = 'no'
     set({ web: true })
   }
+  return helperFetch(path, init)
+}
+
+/** Calls the helper itself, on yarn dev too. Throws HelperLinkError when it cannot be used. */
+export async function helperFetch(path: string, init: RequestInit = {}): Promise<Response> {
   if (!proven()) await checkHelper()
   if (!proven()) throw new HelperLinkError(state.link)
   const pairing = readPairing()

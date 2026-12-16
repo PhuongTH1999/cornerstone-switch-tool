@@ -11,7 +11,7 @@ export default function Layout({ moduleId, children }: { moduleId?: string, chil
       <Navbar moduleId={moduleId} />
       {tabs.length > 0 ? (
         <div className="app-body">
-          <ModuleSidebar label={`Mục của ${module!.name}`} tabs={tabs} />
+          <ModuleSidebar moduleId={module!.id} label={`Mục của ${module!.name}`} tabs={tabs} />
           <div className="app-content">{children}</div>
         </div>
       ) : (

@@ -7,7 +7,7 @@ const TOOLS = [
   { name: 'feedback_stats', description: 'Đếm', input_schema: { type: 'object', properties: {} } },
   { name: 'webadmin_login', description: 'Đăng nhập', input_schema: { type: 'object', properties: {} } },
 ]
-const args = (session: string | null) => claudeCodeArgs({ system: 'SYS', mcpUrl: 'http://localhost:5173/ai-proxy/mcp', headers: { 'x-app-hub-ai': '1' }, session })
+const args = (session: string | null, version = '2.1.348') => claudeCodeArgs({ systemFile: '/tmp/SYS', mcpUrl: 'http://localhost:5173/ai-proxy/mcp', headers: { 'x-app-hub-ai': '1' }, session, version })
 const after = (list: string[], flag: string) => list[list.indexOf(flag) + 1]
 
 test('claude_code is an AI to chat with, but not one that takes a key', () => {
@@ -76,4 +76,9 @@ test('a question cannot attach files of this machine', () => {
   assert.equal(claudeCodeEnv({ CLAUDE_CODE_DISABLE_ATTACHMENTS: '0' }).CLAUDE_CODE_DISABLE_ATTACHMENTS, '1')
   for (const t of ['@/etc/hosts', 'xem @~/.ssh/config', '@"/a b/c"', '(@/a)', 'ở@/a', '\n@a/b', 'x@/a', 'x@~/a', 'x@"/a"', '@@/a', 'a@.env', 'a@../b']) assert.ok(!plainPrompt(t).includes('@'), t)
   assert.equal(plainPrompt('feedback của an.nguyen@momo.vn hôm nay'), 'feedback của an.nguyen@momo.vn hôm nay')
+})
+
+test('claudeCodeArgs: each question brings its own system prompt, where Claude Code knows that option', () => {
+  const off = (version: string) => { const a = args(null, version); return a[a.indexOf('--system-prompt-snapshot') + 1] === 'off' && a.includes('--system-prompt-snapshot') }
+  assert.deepEqual(['2.1.256', '2.0.300', '1.9.999', '', '2.1.257', '2.2.0', '3.0.0'].map(off), [false, false, false, false, true, true, true])
 })

@@ -348,7 +348,7 @@ test('the tool route is for Claude Code only: never a page, and only with its ow
 
 test('only y runs the command; Enter, other words, silence and a closed page do not', async () => {
   const said: string[] = []
-  const c = new TerminalConfirm({ canAsk: true, say: t => { said.push(t) }, timeoutMs: 40 })
+  const c = new TerminalConfirm({ canAsk: true, say: t => { said.push(t) }, timeoutMs: 40, settleMs: 0 })
   const live = new AbortController().signal
   const answer = async (line: string) => { const p = c.ask('webadmin login', live); await Promise.resolve(); assert.equal(c.typed(line), true); return p }
   for (const line of ['y', 'Y', ' yes ']) assert.equal(await answer(line), 'yes', line)
@@ -365,9 +365,19 @@ test('only y runs the command; Enter, other words, silence and a closed page do 
   assert.equal(await new TerminalConfirm({ canAsk: false, say: () => assert.fail('asked') }).ask('x', live), 'unavailable')
 })
 
+test('keys pressed as a question appears do not answer it', async () => {
+  const c = new TerminalConfirm({ canAsk: true, say: () => undefined, settleMs: 60 })
+  const answer = c.ask('webadmin login', new AbortController().signal)
+  await Promise.resolve()
+  assert.equal(c.typed('y'), true, 'and it means nothing else either')
+  assert.equal(await Promise.race([answer, new Promise(resolve => { setTimeout(() => resolve('still asking'), 80) })]), 'still asking')
+  c.typed('y')
+  assert.equal(await answer, 'yes')
+})
+
 test('two questions wait for two answers', async () => {
   const said: string[] = []
-  const c = new TerminalConfirm({ canAsk: true, say: t => { said.push(t) } })
+  const c = new TerminalConfirm({ canAsk: true, say: t => { said.push(t) }, settleMs: 0 })
   const live = new AbortController().signal
   const a = c.ask('first', live)
   const b = c.ask('second', live)

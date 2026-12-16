@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
-import { hubApi, levelRank, readToken, storeToken, type HubUser, type Level, type Session } from '../lib/hubApi'
+import { setChatOwner } from '../lib/ai/chatMemory'
+import { sessionChange } from '../lib/otherTabs'
+import { TOKEN_KEY, hubApi, levelRank, readToken, storeToken, type HubUser, type Level, type Session } from '../lib/hubApi'
 
 // Google sign-in for App Hub. Anyone with a Google account can sign in; only people the owner
 // added (state 'active') get into the tool. Others see the access-request screens on /login.
@@ -27,13 +29,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     storeToken(null)
+    setChatOwner(null)
     setSession(null)
     try { window.google?.accounts.id.disableAutoSelect() } catch { /* Google script not loaded */ }
   }, [])
 
   const refresh = useCallback(async () => {
     try {
-      setSession(await hubApi.me())
+      const next = await hubApi.me()
+      setChatOwner(next.identity.email)
+      setSession(next)
     } catch (error) {
       // Expired or invalid token: start over. Network errors keep the token for the next try.
       if (axios.isAxiosError(error) && error.response?.status === 401) logout()
@@ -51,9 +56,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refresh().catch(() => { /* toast already shown by the HTTP client */ }).finally(() => setIsLoading(false))
   }, [refresh])
 
+  // Signing out in one tab signs out all of them
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage) return
+      const change = sessionChange(event, TOKEN_KEY)
+      // What is stored now, not what the event says: a sign-out may have come after it
+      if (change === 'renew') storeToken(readToken())
+      else if (change === 'reload') window.location.reload()
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [])
+
   const signInWithGoogle = useCallback(async (credential: string) => {
     const { token, ...next } = await hubApi.signIn(credential)
     storeToken(token)
+    setChatOwner(next.identity.email)
     setSession(next)
     return next
   }, [])

@@ -33,7 +33,7 @@ export default function ProfilePage() {
 
       <section className="section" aria-labelledby="profile-access">
         <div className="section-head">
-          <h2 id="profile-access" className="section-title">Quyền theo mảng</h2>
+          <h2 id="profile-access" className="section-title">Quyền theo domain</h2>
         </div>
         <dl className="data-list panel">
           {session.modules.map(module => {

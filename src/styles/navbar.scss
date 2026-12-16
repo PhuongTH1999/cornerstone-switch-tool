@@ -269,6 +269,20 @@ a.module-menu-item:hover {
   flex: none;
 }
 
+.module-sidebar-item .module-entry-mark {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-dim);
+}
+
+.module-sidebar-item[aria-disabled='true'] {
+  cursor: not-allowed;
+
+  &:hover { background: none; color: var(--text-muted); }
+}
+
+.is-collapsed .module-entry-mark { display: none; }
+
 .is-collapsed .module-sidebar-label {
   position: absolute;
   width: 1px;

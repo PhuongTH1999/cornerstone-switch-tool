@@ -21,7 +21,7 @@ const MODULE_DESC: Record<string, string> = {
   automation: 'Test UI tự động',
   miniapp: 'Deeplink, version',
 }
-const STATUS_LABEL: Record<HubModule['status'], string> = { live: 'Đang dùng', beta: 'Beta', planned: 'Sắp có' }
+const STATUS_LABEL: Record<HubModule['status'], string> = { live: 'Live', beta: 'Beta', planned: 'Sắp ra mắt' }
 const POLL_MS = 30_000
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -80,7 +80,7 @@ function RequestForm({ session, onSent }: { session: Session, onSent: () => Prom
   const toggle = (id: string) => setPicked(current => current.includes(id) ? current.filter(x => x !== id) : [...current, id])
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (picked.length === 0) { setError('Hãy chọn ít nhất một mảng.'); return }
+    if (picked.length === 0) { setError('Hãy chọn ít nhất một domain.'); return }
     setBusy(true)
     setError('')
     try {
@@ -96,7 +96,7 @@ function RequestForm({ session, onSent }: { session: Session, onSent: () => Prom
   return (
     <form className="login-request" onSubmit={submit}>
       <fieldset>
-        <legend>Bạn cần dùng mảng nào?</legend>
+        <legend>Bạn cần dùng domain nào?</legend>
         {session.modules.map(module => {
           const planned = module.status === 'planned'
           return (
@@ -132,7 +132,7 @@ function Pending({ session, onChange }: { session: Session, onChange: () => Prom
       <h2>Đã gửi yêu cầu</h2>
       <p>Owner sẽ xem và cấp quyền. Trang này tự kiểm tra lại mỗi 30 giây.</p>
       <dl className="login-facts">
-        <dt>Mảng</dt><dd>{names}</dd>
+        <dt>Domain</dt><dd>{names}</dd>
         <dt>Gửi lúc</dt><dd>{formatDate(request.created_at)}</dd>
       </dl>
       <button type="button" className="btn btn-outline" onClick={cancel} disabled={busy}>Huỷ yêu cầu</button>
@@ -186,7 +186,7 @@ export default function LoginPage() {
         </div>
         <div className="login-brand-text">
           <h1>Một tài khoản, mọi công cụ của App Team</h1>
-          <p>Owner cấp quyền theo từng mảng. Bạn chỉ thấy những mảng và công cụ mình được dùng.</p>
+          <p>Owner cấp quyền theo từng domain. Bạn chỉ thấy những domain và công cụ mình được dùng.</p>
         </div>
         <ul className="login-modules">
           {modules.map(module => (
@@ -211,7 +211,7 @@ export default function LoginPage() {
               {error && <p className="notice notice-danger" role="alert">{error}</p>}
               <ol className="login-steps">
                 <li><span>1</span>Đăng nhập bằng tài khoản Google.</li>
-                <li><span>2</span>Lần đầu: gửi yêu cầu truy cập, chọn mảng cần dùng.</li>
+                <li><span>2</span>Lần đầu: gửi yêu cầu truy cập, chọn domain cần dùng.</li>
                 <li><span>3</span>Owner duyệt và cấp quyền.</li>
               </ol>
               <p className="login-foot">Không dùng mật khẩu riêng. Phiên đăng nhập hết hạn sau 7 ngày.</p>

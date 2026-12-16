@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { cnsLayoutProxy } from './server/cnsLayoutProxy'
 import { webadminProxy } from './server/webadminProxy'
 import { aiProxy } from './server/aiProxy'
+import { helperDev, helperPackage } from './server/helperPackage'
 import { handleTeamAi, type TeamEnv } from './server/teamAi'
 
 /** The team AI on the dev server too, the same handler as the Vercel function; keys from .env.local (never committed). */
@@ -24,7 +25,7 @@ function teamEnv(mode: string): TeamEnv {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), cnsLayoutProxy(), webadminProxy(), aiProxy(), teamAi(teamEnv(mode))],
+  plugins: [react(), cnsLayoutProxy(), webadminProxy(), aiProxy(), helperPackage(), helperDev(), teamAi(teamEnv(mode))],
   server: {
     port: 5173,
     open: true,

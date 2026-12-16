@@ -42,14 +42,17 @@ export const answerPermission = (id: string, allow: boolean) => call<unknown>('/
 export const resetChat = (chatId: string) => call<unknown>('/reset', { method: 'POST', body: JSON.stringify({ chatId }) })
 
 /** Sends one message and calls onEvent for each server-sent event until the turn ends. */
-/** page: where the person is in App Hub ("Miniapp · Log feedback"), so the AI can answer about what they see. */
-export async function streamChat(provider: AiProvider, chatId: string, text: string, shareUserText: boolean, simulate: WebadminSim | null, page: string, onEvent: (e: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+/**
+ * page: where the person is in App Hub ("Miniapp · Log feedback"), so the AI can answer about what they see.
+ * material: App Hub's own text for this question, from findMaterial.
+ */
+export async function streamChat(provider: AiProvider, chatId: string, text: string, shareUserText: boolean, simulate: WebadminSim | null, page: string, onEvent: (e: ChatEvent) => void, signal: AbortSignal, material = ''): Promise<void> {
   let res: Response
   try {
     res = await proxyFetch(`${AI_PROXY_PATH}/chat`, {
       method: 'POST', signal,
       headers: { [AI_HEADER]: '1', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider, chatId, text, shareUserText, simulate, page }),
+      body: JSON.stringify({ provider, chatId, text, shareUserText, simulate, page, material }),
     })
   } catch (err) {
     if (signal.aborted) throw err
@@ -124,8 +127,8 @@ export async function fetchTeamStatus(): Promise<TeamStatus> {
 }
 
 /** Sends the conversation so far (the server keeps nothing) and streams the answer. */
-export async function streamTeamChat(provider: TeamProvider, messages: TeamTurn[], page: string, onEvent: (e: ChatEvent) => void, signal: AbortSignal): Promise<void> {
-  const res = await fetch(TEAM_AI_PATH, { method: 'POST', signal, cache: 'no-store', headers: teamHeaders(), body: JSON.stringify({ provider, messages, page }) })
+export async function streamTeamChat(provider: TeamProvider, messages: TeamTurn[], page: string, onEvent: (e: ChatEvent) => void, signal: AbortSignal, material = ''): Promise<void> {
+  const res = await fetch(TEAM_AI_PATH, { method: 'POST', signal, cache: 'no-store', headers: teamHeaders(), body: JSON.stringify({ provider, messages, page, material }) })
   const type = res.headers.get('content-type') ?? ''
   if (!type.includes('text/event-stream')) {
     const body = type.includes('application/json') ? await res.json() as { message?: string } : {}

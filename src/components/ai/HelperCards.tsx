@@ -5,6 +5,7 @@ import { CLAUDE_INSTALL_URL, CLAUDE_LOGIN_COMMAND } from '../../lib/ai/claudeCod
 import type { AiStatus } from '../../lib/ai/client'
 import { openHelperDialog } from '../../lib/ai/panel'
 import { checkHelper, type HelperLink } from '../../lib/helper/link'
+import { PAIR_CODE_LENGTH } from '../../lib/helper/protocol'
 import { linkText } from '../../lib/helper/text'
 import type { CliStatus } from '../../lib/webadmin/feedbackProxy'
 
@@ -16,7 +17,7 @@ export function HelperInvite() {
     <section className="panel ai-card ai-card-focus">
       <div className="ai-card-head">
         <ClaudeLogo />
-        <div><b>Claude Code của bạn</b><div className="fl-muted">Tài khoản Claude của bạn, tự đọc được feedback và log</div></div>
+        <div><b>Claude Code của bạn</b><div className="fl-muted">Tài khoản Claude của bạn, đọc thêm được feedback và log</div></div>
       </div>
       <p className="hp-text">Cần chạy App Hub Helper trên máy bạn để web kết nối được.</p>
       <div className="ai-actions">
@@ -34,8 +35,8 @@ function Trouble({ title, text, command, extra, button, onFix, onTeam }: { title
   return (
     <section className="panel ai-card hp-trouble" role="group" aria-label={title}>
       <div className="hp-trouble-head" role="alert"><span className="hp-mark is-warn" aria-hidden="true">!</span><b>{title}</b></div>
-      <p className="hp-text">{text}</p>
-      {command && <CommandLine command={command} />}
+      {text && <p className="hp-text">{text}</p>}
+      {command !== undefined && <CommandLine command={command} />}
       <div className="ai-actions">
         <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void fix()}>{busy ? 'Đang kiểm tra…' : button}</button>
         {extra}
@@ -46,15 +47,29 @@ function Trouble({ title, text, command, extra, button, onFix, onTeam }: { title
   )
 }
 
-/** Why the page cannot reach the helper, and what to do. */
-export function LinkTrouble({ link, from, keptChat, onTeam }: { link: HelperLink, from: 'panel' | 'page', keptChat?: boolean, onTeam?: () => void }) {
+/** Pairing did not get as far as the code. */
+export function ConnectProblem({ link }: { link: HelperLink }) {
+  const say = linkText(link)
+  return (
+    <div className="hp-problem" role="alert">
+      <b>{link === 'off' ? 'Chưa thấy helper trên máy này' : say.title}</b>
+      <span>{link === 'off' ? `Chạy lệnh trong Terminal, đợi hiện mã ${PAIR_CODE_LENGTH} số, rồi bấm Kết nối.` : say.text.replace('Thử lại', 'Kết nối')}</span>
+      {link === 'old_helper' && say.command !== undefined && <CommandLine command={say.command} />}
+    </div>
+  )
+}
+
+/** Why the page cannot reach the helper, and what to do. onRetry: instead of only asking the helper again. */
+export function LinkTrouble({ link, from, keptChat, onTeam, onRetry }: { link: HelperLink, from: 'panel' | 'page', keptChat?: boolean, onTeam?: () => void, onRetry?: () => unknown }) {
   const say = linkText(link)
   const fix = () => {
     if (say.action === 'reload') return window.location.reload()
     if (say.action === 'pair') return openHelperDialog(from)
-    return checkHelper({ click: true })
+    return onRetry ? onRetry() : checkHelper({ click: true })
   }
-  return <Trouble title={say.title} text={keptChat ? `Cuộc trò chuyện vẫn còn. ${say.text}` : say.text} command={say.command} button={say.button} onFix={fix} onTeam={onTeam} />
+  // Nothing to run in this App Hub: the reason stands where the command would be
+  const text = say.command === '' && link !== 'off_or_blocked' ? '' : say.text
+  return <Trouble title={say.title} text={keptChat ? `Cuộc trò chuyện vẫn còn. ${text}` : text} command={say.command} button={say.button} onFix={fix} onTeam={onTeam} />
 }
 
 /** The helper answers, but Claude Code on the machine is not ready. */

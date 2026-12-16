@@ -10,6 +10,7 @@ import ProfilePage from './pages/ProfilePage'
 import MembersPage from './pages/MembersPage'
 import ToolsPage from './pages/ToolsPage'
 import DevToolsPage from './pages/DevToolsPage'
+import SetupPage from './pages/SetupPage'
 import ProtectedRoute from './components/ProtectedRoute'
 import ModuleRoute from './components/ModuleRoute'
 import Layout from './components/Layout'
@@ -20,6 +21,11 @@ import CnsLogPage from './pages/miniapp/CnsLogPage'
 import DebugPage from './pages/miniapp/DebugPage'
 import MiniappHomePage from './pages/miniapp/MiniappHomePage'
 import ScanPage from './pages/miniapp/ScanPage'
+import AutomationHomePage from './pages/automation/AutomationHomePage'
+import RunsPage from './pages/automation/RunsPage'
+import RunDetailPage from './pages/automation/RunDetailPage'
+import UploadPage from './pages/automation/UploadPage'
+import GuidePage from './pages/automation/GuidePage'
 import AiPanel from './components/ai/AiPanel'
 import { openAiPanel } from './lib/ai/panel'
 import { SETUP_SENTENCE } from './lib/ai/aiRules'
@@ -85,11 +91,19 @@ function AppContent() {
           <Route path="cornerstone" element={<RedirectKeepQuery to="/miniapp/feedback/cornerstone" />} />
         </Route>
       </Route>
+      <Route path="/automation" element={<ProtectedRoute><ModuleRoute moduleId="automation" /></ProtectedRoute>}>
+        <Route index element={<AutomationHomePage />} />
+        <Route path="runs" element={<RunsPage />} />
+        <Route path="runs/:id" element={<RunDetailPage />} />
+        <Route path="upload" element={<UploadPage />} />
+        <Route path="guide" element={<GuidePage />} />
+      </Route>
       <Route path="/docs" element={<MovedTo base="/cornerstone" />} />
       <Route path="/tools" element={<MovedTo base="/cornerstone" />} />
       <Route path="/dev-tools" element={<MovedTo base="/cornerstone" />} />
       {/* Dashboard đã gộp vào trang chủ; giữ đường dẫn cũ cho link đã lưu */}
       <Route path="/dashboard" element={<Navigate to="/" replace />} />
+      <Route path="/setup" element={<ProtectedRoute><Layout><SetupPage /></Layout></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
       <Route path="/members" element={<ProtectedRoute><Layout><MembersPage /></Layout></ProtectedRoute>} />
       <Route path="/admin" element={<Navigate to="/members" replace />} />

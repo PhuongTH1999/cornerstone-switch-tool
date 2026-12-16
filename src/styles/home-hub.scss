@@ -55,7 +55,7 @@
   opacity: 0.92;
 }
 
-/* "Quyền của bạn": a light card on the brand band */
+/* "Phân quyền": a light card on the brand band */
 .hub-access-card {
   flex: 2 1 320px;
   padding: var(--space-5);
@@ -293,6 +293,20 @@
   a:hover {
     border-color: var(--border-strong);
     color: var(--text);
+  }
+
+  .module-entry {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  span.module-entry {
+    padding: 4px 10px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 }
 

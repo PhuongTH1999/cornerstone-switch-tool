@@ -9,7 +9,7 @@ interface Preset { id: string, name: string, access: (modules: HubModule[]) => R
 const PRESETS: Preset[] = [
   { id: 'dev-cns', name: 'Dev Cornerstone', access: () => ({ cornerstone: 'edit' }) },
   { id: 'view-cns', name: 'Chỉ xem Cornerstone', access: () => ({ cornerstone: 'view' }) },
-  { id: 'view-all', name: 'Chỉ xem mọi mảng', access: modules => Object.fromEntries(modules.map(m => [m.id, 'view' as Level])) },
+  { id: 'view-all', name: 'Chỉ xem mọi domain', access: modules => Object.fromEntries(modules.map(m => [m.id, 'view' as Level])) },
 ]
 
 export default function AddMemberDialog({ modules, actor, onClose, onDone }: {
@@ -80,7 +80,7 @@ export default function AddMemberDialog({ modules, actor, onClose, onDone }: {
             <legend>Vai trò</legend>
             <div className="segmented" role="group" aria-label="Vai trò">
               <button type="button" aria-pressed={role === 'member'} onClick={() => setRole('member')}>Thành viên</button>
-              <button type="button" aria-pressed={role === 'admin'} onClick={() => setRole('admin')}>Admin (mọi mảng)</button>
+              <button type="button" aria-pressed={role === 'admin'} onClick={() => setRole('admin')}>Admin (mọi domain)</button>
             </div>
           </fieldset>
         )}
@@ -96,7 +96,7 @@ export default function AddMemberDialog({ modules, actor, onClose, onDone }: {
               </div>
             </fieldset>
             <div className="form-group">
-              <span className="members-label">Quyền theo mảng</span>
+              <span className="members-label">Quyền theo domain</span>
               <ModuleLevels modules={usable} actor={actor} value={access} onChange={next => { setAccess(next); setPreset('') }} />
             </div>
           </>

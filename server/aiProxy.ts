@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import Anthropic from '@anthropic-ai/sdk'
+import { withMaterial } from '../src/lib/ai/reference'
 import {
   ACTION_TOOLS, AI_MODEL, TOOL_TITLE, toolBrief, AI_PROVIDERS, AI_PROXY_PATH, GEMINI_FALLBACK_MODEL, MINIMAX_BASE_URL, MINIMAX_FALLBACK_MODEL, MINIMAX_MODELS_URL, PROVIDER_INFO, pickMinimaxModel, SETUP_SENTENCE, actionText, checkAiRequest, costUsd,
   isAiProvider, isAutoId, isKeyProvider, providerName, isPassingError, retryDelayMs, isWebadminSim, simStart, type SimState, type WebadminSim, keyTail, parseProviderKey, pickGeminiModel, toolApps, toolRange, toolTeams, type AiProvider, type ChatEvent, type KeyProvider, type TerminalRefusal,
@@ -265,7 +266,8 @@ const TOOLS: ToolDef[] = [
 const CLAUDE_TOOLS = TOOLS.map(t => ({ ...t, eager_input_streaming: true }) as Anthropic.Beta.BetaTool)
 const GEMINI_TOOLS = [{ functionDeclarations: TOOLS.map(t => ({ name: t.name, description: t.description, parametersJsonSchema: t.input_schema })) }]
 
-const SYSTEM = `Bạn là trợ lý AI trong App Hub, công cụ nội bộ của MoMo. Người đang chat là nhân viên MoMo, thường thuộc một team làm mini app trong Super App. Bạn giúp họ đọc feedback người dùng gửi về mini app, qua Webadmin.
+const SYSTEM = `Bạn là trợ lý AI trong App Hub, công cụ nội bộ của MoMo. Người đang chat là nhân viên MoMo, thường thuộc một team làm mini app trong Super App. Bạn giúp họ hai việc: trả lời về App Hub và các tính năng của nó (Cornerstone, SDUI, profiling Android và iOS, Dev setup…), và đọc feedback người dùng gửi về mini app, qua Webadmin.
+Công cụ chỉ dùng cho feedback, log và Webadmin. Câu hỏi về cách dùng App Hub thì không gọi công cụ.
 Bạn nằm trong một khung chat mở được ở mọi trang của App Hub. Đầu mỗi tin có thể có [Đang xem trang: …]: đó là trang người dùng đang mở, dùng khi câu hỏi nói "trang này", "ở đây"; đừng nhắc lại dòng này. Không tự giới thiệu, không nói mình thuộc team nào. Lời chào thì đáp một câu ngắn và gợi ý 2–3 việc có thể hỏi. Câu hỏi thì trả lời thẳng.
 "Team của tôi" là các cell team người dùng thuộc về: gọi find_apps không có query để biết.
 Trả lời tiếng Việt, câu ngắn, rõ. Dùng bảng nhỏ khi so sánh. Nêu autoId khi nhắc tới một feedback.
@@ -291,9 +293,9 @@ const today = () => vnDay(Date.now())
 
 const WEBADMIN_CLI = '@momo-platform/webadmin-cli'
 // https: over plain http anyone on the network could answer with a package of their own
-const INSTALL_ARGS = ['install', '-g', WEBADMIN_CLI, '--@momo-platform:registry=https://artifacts.mservice.com.vn/repository/momo-app/']
+export const WEBADMIN_INSTALL_ARGS = ['install', '-g', WEBADMIN_CLI, '--@momo-platform:registry=https://artifacts.mservice.com.vn/repository/momo-app/']
 const actionCommand = (tool: string, env: string): string =>
-  (tool === 'install_webadmin_cli' ? `npm ${INSTALL_ARGS.join(' ')}` : tool === 'webadmin_login' ? 'webadmin login' : `webadmin env set ${env}`)
+  (tool === 'install_webadmin_cli' ? `npm ${WEBADMIN_INSTALL_ARGS.join(' ')}` : tool === 'webadmin_login' ? 'webadmin login' : `webadmin env set ${env}`)
 
 interface ToolContext { sim: SimState | null, shareUserText: boolean, emit: (e: ChatEvent) => void, /** command: what really runs, for the terminal; null when nothing does. */ ask: (title: string, detail: string, command: string | null) => Promise<boolean> }
 
@@ -404,7 +406,7 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
     let out
     if (name === 'install_webadmin_cli') {
       const r = await new Promise<{ ok: boolean, out: string }>(resolve => {
-        keep(execFile('npm', INSTALL_ARGS, { timeout: 300_000, maxBuffer: 4 * 1024 * 1024 },
+        keep(execFile('npm', WEBADMIN_INSTALL_ARGS, { timeout: 300_000, maxBuffer: 4 * 1024 * 1024 },
           (error, stdout, stderr) => resolve({ ok: !error, out: `${stdout}\n${stderr}`.trim().slice(-800) })))
       })
       return { content: json({ ok: r.ok, output: r.out }), summary: r.ok ? 'Đã cài' : /E401|E403|authenticate/i.test(r.out) ? 'Cài lỗi: npm trên máy chưa đăng nhập kho của MoMo' : 'Cài lỗi' }
@@ -451,7 +453,7 @@ async function callTool(name: string, rawInput: unknown, id: string, ctx: ToolCo
 
 interface TurnCost { usd: number, tokens: number }
 
-async function claudeTurn(key: string, chat: Chat, text: string, ctx: ToolContext, signal: AbortSignal, cost: TurnCost): Promise<void> {
+async function claudeTurn(key: string, chat: Chat, text: string, system: string, ctx: ToolContext, signal: AbortSignal, cost: TurnCost): Promise<void> {
   const client = new Anthropic({ apiKey: key })
   const before = chat.claude.length
   chat.claude.push({ role: 'user', content: text })
@@ -462,7 +464,7 @@ async function claudeTurn(key: string, chat: Chat, text: string, ctx: ToolContex
         model: AI_MODEL, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
         output_config: { effort: 'medium' }, cache_control: { type: 'ephemeral' },
         thinking: { type: 'adaptive', display: 'summarized' },
-        system: SYSTEM, tools: CLAUDE_TOOLS, messages: chat.claude,
+        system, tools: CLAUDE_TOOLS, messages: chat.claude,
       }, { signal })
       stream.on('thinking', delta => ctx.emit({ type: 'thinking', text: delta }))
       stream.on('text', delta => ctx.emit({ type: 'text', text: delta }))
@@ -503,7 +505,7 @@ async function claudeTurn(key: string, chat: Chat, text: string, ctx: ToolContex
 }
 
 /** MiniMax: the same loop as Claude over the plain Messages API, without Claude-only options (fallbacks, effort, cache). */
-async function minimaxTurn(key: string, chat: Chat, text: string, ctx: ToolContext, signal: AbortSignal, cost: TurnCost): Promise<void> {
+async function minimaxTurn(key: string, chat: Chat, text: string, system: string, ctx: ToolContext, signal: AbortSignal, cost: TurnCost): Promise<void> {
   const client = new Anthropic({ apiKey: key, baseURL: MINIMAX_BASE_URL })
   const before = chat.minimax.length
   chat.minimax.push({ role: 'user', content: text })
@@ -512,7 +514,7 @@ async function minimaxTurn(key: string, chat: Chat, text: string, ctx: ToolConte
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       ctx.emit({ type: 'status', text: round ? 'Đang đọc kết quả, nghĩ bước tiếp' : 'Đang chờ MiniMax trả lời' })
       const started = Date.now()
-      const stream = client.messages.stream({ model, max_tokens: 8000, system: SYSTEM, tools: TOOLS as Anthropic.Tool[], messages: chat.minimax }, { signal })
+      const stream = client.messages.stream({ model, max_tokens: 8000, system, tools: TOOLS as Anthropic.Tool[], messages: chat.minimax }, { signal })
       stream.on('thinking', delta => ctx.emit({ type: 'thinking', text: delta }))
       stream.on('text', delta => ctx.emit({ type: 'text', text: delta }))
       const message = await stream.finalMessage()
@@ -562,7 +564,7 @@ const GEMINI_STOPS: Record<string, string> = {
   MALFORMED_FUNCTION_CALL: 'Gemini gọi công cụ sai dạng. Thử hỏi lại.',
 }
 
-async function geminiTurn(key: string, chat: Chat, text: string, ctx: ToolContext, signal: AbortSignal, cost: TurnCost): Promise<void> {
+async function geminiTurn(key: string, chat: Chat, text: string, system: string, ctx: ToolContext, signal: AbortSignal, cost: TurnCost): Promise<void> {
   const before = chat.gemini.length
   chat.gemini.push({ role: 'user', parts: [{ text }] })
   try {
@@ -575,7 +577,7 @@ async function geminiTurn(key: string, chat: Chat, text: string, ctx: ToolContex
         ctx.emit(pt.thought ? { type: 'thinking', text: pt.text } : { type: 'text', text: pt.text })
       }
       const ask = (thinking: boolean) => geminiStream(key, model, {
-        systemInstruction: { parts: [{ text: SYSTEM }] }, contents: chat.gemini, tools: GEMINI_TOOLS,
+        systemInstruction: { parts: [{ text: system }] }, contents: chat.gemini, tools: GEMINI_TOOLS,
         // Low thinking answers faster; thought summaries give the page a title for what Gemini is doing.
         // A model that refuses these options runs without them.
         ...(thinking ? { generationConfig: { thinkingConfig: { thinkingLevel: 'low', includeThoughts: true } } } : {}),
@@ -648,7 +650,7 @@ async function geminiTurn(key: string, chat: Chat, text: string, ctx: ToolContex
   }
 }
 
-async function chatTurn(chat: Chat, text: string, host: string, shareUserText: boolean, emit: (e: ChatEvent) => void, signal: AbortSignal, confirm: ConfirmInTerminal | null): Promise<void> {
+async function chatTurn(chat: Chat, text: string, system: string, host: string, shareUserText: boolean, emit: (e: ChatEvent) => void, signal: AbortSignal, confirm: ConfirmInTerminal | null): Promise<void> {
   const p = chat.provider
   const key = p === 'claude_code' ? '' : await readKey(p) ?? ''
   if (p !== 'claude_code' && !key) return emit({ type: 'error', message: `Chưa kết nối ${providerName(p)}: thêm API key trước.` })
@@ -674,13 +676,13 @@ async function chatTurn(chat: Chat, text: string, host: string, shareUserText: b
   const cost: TurnCost = { usd: 0, tokens: 0 }
   try {
     if (p === 'claude_code') {
-      const r = await claudeCodeTurn({ text, system: SYSTEM, host, session: chat.cliSession, emit, signal, callTool: (name, input, id) => callTool(name, input, id, ctx) })
+      const r = await claudeCodeTurn({ text, system, host, session: chat.cliSession, emit, signal, callTool: (name, input, id) => callTool(name, input, id, ctx) })
       chat.cliSession = r.session
       cost.tokens = r.tokens
     }
-    else if (p === 'claude') await claudeTurn(key, chat, text, ctx, signal, cost)
-    else if (p === 'gemini') await geminiTurn(key, chat, text, ctx, signal, cost)
-    else await minimaxTurn(key, chat, text, ctx, signal, cost)
+    else if (p === 'claude') await claudeTurn(key, chat, text, system, ctx, signal, cost)
+    else if (p === 'gemini') await geminiTurn(key, chat, text, system, ctx, signal, cost)
+    else await minimaxTurn(key, chat, text, system, ctx, signal, cost)
   } finally {
     if (cost.tokens > 0) {
       const day = await addUsage(p, cost.usd, cost.tokens)
@@ -696,12 +698,14 @@ function send(response: ServerResponse, status: number, body: unknown): void {
 }
 const sendError = (response: ServerResponse, e: ProxyError) => send(response, e.status, { success: false, error: e.error, message: e.message })
 
+/** A question with the App Hub text that goes with it. */
+const MAX_BODY = 192 * 1024
 async function readBody(request: IncomingMessage): Promise<Record<string, unknown> | null> {
   let size = 0
   const parts: Buffer[] = []
   for await (const chunk of request) {
     size += (chunk as Buffer).length
-    if (size > 64 * 1024) return null
+    if (size > MAX_BODY) return null
     parts.push(chunk as Buffer)
   }
   try {
@@ -857,7 +861,7 @@ export async function handleAi(request: IncomingMessage, response: ServerRespons
     response.on('close', () => abort.abort())
     const emit = (e: ChatEvent) => { if (!response.writableEnded) response.write(`data: ${JSON.stringify(e)}\n\n`) }
     try {
-      await chatTurn(chat, text, request.headers.host ?? '', body?.shareUserText === true, emit, abort.signal, helper ? helper.confirm ?? noTerminal : null)
+      await chatTurn(chat, text, withMaterial(SYSTEM, body?.material), request.headers.host ?? '', body?.shareUserText === true, emit, abort.signal, helper ? helper.confirm ?? noTerminal : null)
     } finally {
       // Not when "Cuộc mới" was pressed meanwhile
       if (chats.get(chatId) === chat) helper?.conversations?.set(chatId, chat.cliSession)

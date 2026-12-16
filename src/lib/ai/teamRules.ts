@@ -3,7 +3,7 @@
 
 /** Path of the team AI on the deployed site (vercel.json sends it to api/team-ai.ts). */
 export const TEAM_AI_PATH = '/team-ai'
-/** The module whose Quản lý level opens the team AI. Hub owners and admins have Quản lý everywhere. */
+/** The module whose Manager level opens the team AI. Hub owners and admins have it everywhere. */
 export const TEAM_AI_MODULE = 'miniapp'
 
 export const MAX_TURNS = 24
@@ -12,7 +12,7 @@ export const MAX_HISTORY_CHARS = 60000
 
 export type TeamDenied = 'not_member' | 'no_level'
 
-/** From the hub session (/hub/auth/me): only active members with Quản lý on Miniapp. */
+/** From the hub session (/hub/auth/me): only active members with Manager on Miniapp. */
 export function teamAccess(session: unknown): { ok: true, email: string } | { ok: false, reason: TeamDenied } {
   const s = (session ?? {}) as { state?: unknown, access?: Record<string, unknown>, identity?: { email?: unknown } }
   if (s.state !== 'active') return { ok: false, reason: 'not_member' }
@@ -59,7 +59,7 @@ export const TEAM_SYSTEM = `Bạn là trợ lý AI trong App Hub, công cụ n�
 Bạn nằm trong một khung chat mở được ở mọi trang của App Hub. Đầu tin có thể có [Đang xem trang: …]: đó là trang người dùng đang mở; đừng nhắc lại dòng này.
 Không tự giới thiệu, không nói mình thuộc team nào. Lời chào thì đáp một câu ngắn và gợi ý 2–3 việc có thể nhờ. Câu hỏi thì trả lời thẳng.
 Trên bản web này bạn CHƯA đọc được dữ liệu Webadmin (feedback, log, số liệu). Nếu được hỏi số liệu hay feedback cụ thể, nói ngắn là bản web chưa đọc được, và gợi ý người dùng dán nội dung (đoạn log, mô tả lỗi) vào chat để bạn phân tích. Không bịa số liệu.
-Việc làm tốt: đọc và giải thích đoạn log hoặc lỗi được dán vào, gợi ý nguyên nhân và cách kiểm tra, viết mô tả lỗi hoặc tin nhắn gửi team, tóm tắt, dịch.
+Việc làm tốt: trả lời về App Hub và các tính năng của nó (Cornerstone, SDUI, profiling Android và iOS, Dev setup…), đọc và giải thích đoạn log hoặc lỗi được dán vào, gợi ý nguyên nhân và cách kiểm tra, viết mô tả lỗi hoặc tin nhắn gửi team, tóm tắt, dịch.
 Trả lời bằng tiếng Việt, câu ngắn, dùng markdown (danh sách, bảng, code) khi giúp dễ đọc. Nếu thấy số điện thoại, token hay dữ liệu cá nhân trong nội dung được dán, đừng nhắc lại chúng.`
 
 /** The AIs the team can switch on, each by setting its key in the server's environment (Vercel → Settings → Environment Variables). */

@@ -76,3 +76,5 @@ package-lock.json
 
 # App Hub Helper bundle (npm run helper:build)
 /packages/*/dist/
+# and its package, made by the web build
+/dist/app-hub-helper-*.tgz

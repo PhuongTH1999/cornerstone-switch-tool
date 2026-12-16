@@ -18,6 +18,8 @@ interface Props {
   unit: string
   ariaLabel: string
   height?: number
+  /** Nối mọi điểm dù cách xa nhau về thời gian, cho số liệu không đều như các lần chạy benchmark */
+  connectGaps?: boolean
 }
 
 export const seriesColor = (slot: number) => `var(--series-${slot + 1})`
@@ -32,7 +34,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 
 const MARGIN = { top: 14, bottom: 28, left: 64 }
 
-export default function LineChart({ series, unit, ariaLabel, height = 320 }: Props) {
+export default function LineChart({ series, unit, ariaLabel, height = 320, connectGaps = false }: Props) {
   const wrap = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [hover, setHover] = useState<number | null>(null)
@@ -50,8 +52,8 @@ export default function LineChart({ series, unit, ariaLabel, height = 320 }: Pro
     const sorted = [...times].sort((a, b) => a - b)
     if (!sorted.length) return null
     const yTicks = niceTicks(Math.min(0, min), max, 5)
-    return { times: sorted, lookup, from: sorted[0], to: sorted[sorted.length - 1], yTicks, yMin: yTicks[0], yMax: yTicks[yTicks.length - 1], segs: series.map(s => segments(s.points)) }
-  }, [series])
+    return { times: sorted, lookup, from: sorted[0], to: sorted[sorted.length - 1], yTicks, yMin: yTicks[0], yMax: yTicks[yTicks.length - 1], segs: series.map(s => segments(s.points, connectGaps ? Infinity : undefined)) }
+  }, [series, connectGaps])
 
   // Đo bề rộng; gắn lại khi biểu đồ đi từ trạng thái rỗng sang có dữ liệu
   const empty = model === null

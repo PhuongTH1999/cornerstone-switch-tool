@@ -36,13 +36,13 @@
 
 .ai-panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
 .ai-panel-ctx { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: var(--text-xs);
-  > svg { color: var(--primary); }
+  > svg { color: var(--primary-text); }
 }
 .ai-panel-pad { margin: var(--space-3) var(--space-4) 0; }
 .ai-panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .ai-icon-btn { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-muted); cursor: pointer;
   &:hover { background: var(--bg-secondary); color: var(--text); }
-  &.is-on { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+  &.is-on { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary-text); }
 }
 .ai-logo-off { background: var(--bg-secondary); color: var(--text-muted); }
 .ai-settings { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
@@ -62,10 +62,10 @@
   position: relative; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px;
   border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text);
   font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s, color 0.15s;
-  > svg { color: var(--primary); }
+  > svg { color: var(--primary-text); }
   &:hover { border-color: color-mix(in srgb, var(--primary) 50%, var(--border)); }
-  &.is-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
-  &.is-need { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); animation: ai-need 1.8s ease-in-out infinite; }
+  &.is-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary-text); }
+  &.is-need { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary-text); animation: ai-need 1.8s ease-in-out infinite; }
 }
 .navbar-ai-dot { position: absolute; top: 3px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: #2fa866; box-shadow: 0 0 0 2px var(--surface); }
 .navbar-ai-bang { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #e5484d; color: #fff; font-size: 10px; font-weight: 800; box-shadow: 0 0 0 2px var(--surface); }

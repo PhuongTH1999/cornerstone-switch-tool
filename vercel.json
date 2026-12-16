@@ -12,7 +12,7 @@
       "destination": "/api/team-ai"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|app-hub-helper-).*)",
       "destination": "/index.html"
     }
   ],

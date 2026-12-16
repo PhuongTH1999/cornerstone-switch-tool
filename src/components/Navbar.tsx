@@ -6,6 +6,8 @@ import { STATUS_LABEL, useHubModules, type HubModuleView } from '../modules/regi
 import '../styles/navbar.scss'
 import Icon, { type IconName } from './Icon'
 import { toggleAiPanel, useAiPanel } from '../lib/ai/panel'
+import { SETUP_PATH, canSetUp } from '../lib/helper/setup'
+import { LaptopIcon } from './setup/SetupIcons'
 
 // Same key and default as the pre-paint script in index.html.
 const THEME_KEY = 'cornerstone-theme'
@@ -21,7 +23,7 @@ function moduleHint(module: HubModuleView) {
   return LEVEL_LABEL[module.level]
 }
 
-/** "Mảng" menu: jump to any module the user can open; others are listed but disabled. */
+/** "Domains" menu: jump to any module the user can open; others are listed but disabled. */
 function ModuleSwitcher({ currentId }: { currentId?: string }) {
   const modules = useHubModules()
   const [open, setOpen] = useState(false)
@@ -52,13 +54,13 @@ function ModuleSwitcher({ currentId }: { currentId?: string }) {
         onClick={() => setOpen(value => !value)}
       >
         {current && <span className="module-switcher-icon"><Icon name={current.icon} size={14} /></span>}
-        <span className="navbar-label">{current ? current.name : 'Mảng'}</span>
+        <span className="navbar-label">{current ? current.name : 'Domains'}</span>
         <Icon name="chevron" size={14} className="module-switcher-chevron" />
       </button>
 
       {open && (
-        <div className="module-menu" role="menu" aria-label="Chuyển mảng">
-          <p className="module-menu-title">Chuyển mảng</p>
+        <div className="module-menu" role="menu" aria-label="Chuyển domain">
+          <p className="module-menu-title">Chuyển domain</p>
           {modules.map(module => {
             const isCurrent = module.id === currentId
             const body = (
@@ -76,7 +78,7 @@ function ModuleSwitcher({ currentId }: { currentId?: string }) {
               : <span key={module.id} role="menuitem" aria-disabled="true" className="module-menu-item is-disabled">{body}</span>
           })}
           <div className="dropdown-divider" />
-          <Link to="/" role="menuitem" className="module-menu-all">Xem tất cả mảng</Link>
+          <Link to="/" role="menuitem" className="module-menu-all">Xem tất cả domain</Link>
         </div>
       )}
     </div>
@@ -85,7 +87,8 @@ function ModuleSwitcher({ currentId }: { currentId?: string }) {
 
 /** Trợ lý AI: opens the panel on the right. A dot when an AI is connected; a glow and "!" when Webadmin still needs setting up. */
 function AiButton() {
-  const { open, needsSetup, connected } = useAiPanel()
+  const { open, connected, setupShown, ...panel } = useAiPanel()
+  const needsSetup = panel.needsSetup && !setupShown
   const label = needsSetup ? 'Trợ lý AI: Webadmin chưa tích hợp, AI có thể làm giúp' : 'Trợ lý AI'
   return (
     <button type="button" className={`navbar-ai-btn${open ? ' is-on' : ''}${needsSetup && !open ? ' is-need' : ''}`}
@@ -197,7 +200,13 @@ export default function Navbar({ moduleId }: { moduleId?: string }) {
 
               {canManageMembers && (
                 <button className="dropdown-item" role="menuitem" onClick={() => handleNavigate('/members')}>
-                  <NavIcon name="members" /> Thành viên và quyền
+                  <NavIcon name="members" /> Thành viên & quyền
+                </button>
+              )}
+
+              {canSetUp() && (
+                <button className="dropdown-item" role="menuitem" onClick={() => handleNavigate(SETUP_PATH)}>
+                  <LaptopIcon /> Dev setup
                 </button>
               )}
 

@@ -59,17 +59,26 @@ export function claudeCodeEnv(env: Record<string, string | undefined>, token = '
  */
 export const plainPrompt = (text: string): string => text.replace(/(?<![A-Za-z0-9._%+-])@|@(?![A-Za-z0-9])/g, '＠')
 
+/** From 2.1.257 on Claude Code has the option to turn that off; older versions stop at an option they do not know. */
+function keepsFirstPrompt(version: string): boolean {
+  const [major, minor, patch] = version.split('.').map(Number)
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 257)))
+}
+
 /**
  * Command line for one question (the question itself goes in on stdin). Claude Code gets App Hub's tools only:
  * no shell, no files, none of the person's own settings, hooks, skills or tool servers.
  */
-export function claudeCodeArgs(o: { system: string, mcpUrl: string, headers: Record<string, string>, session: string | null }): string[] {
+export function claudeCodeArgs(o: { systemFile: string, mcpUrl: string, headers: Record<string, string>, session: string | null, version: string }): string[] {
   const config = { mcpServers: { [MCP_NAME]: { type: 'http', url: o.mcpUrl, headers: { ...o.headers, Authorization: `Bearer \${${MCP_TOKEN_ENV}}` } } } }
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--tools', '', '--strict-mcp-config', '--mcp-config', JSON.stringify(config), '--allowedTools', `mcp__${MCP_NAME}`,
     '--permission-mode', 'dontAsk', '--setting-sources', '', '--disable-slash-commands',
-    '--system-prompt', o.system,
+    // A file: what is on the command line can be read by every program on the machine
+    '--system-prompt-file', o.systemFile,
+    // The App Hub text in it changes with every question; by default the first one is recorded and used for the whole chat
+    ...(keepsFirstPrompt(o.version) ? ['--system-prompt-snapshot', 'off'] : []),
     ...(o.session ? ['--resume', o.session] : []),
   ]
 }
