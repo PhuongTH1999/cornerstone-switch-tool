@@ -12,13 +12,15 @@ import type { Plugin } from 'vite'
 import {
   ALL_APPS_TEAM, MAX_LOG_BYTES, STATS_MAX_PAGES, STATS_PAGE_SIZE, WEBADMIN_PROXY_PATH, appKey, checkLocalRequest, extractCliJson,
   SCAN_MAX_LOGS_PER_APP, logFileName, parseEnv, parseListQuery, parseLogQuery, parseRange, parseScanList, parseStatus, scanAppIds, parseTeamList, parseTeams, pickLogUrl, projectConfigTeams,
-  projectAllApps, projectDetail, projectList, projectTeamApps, statsArgs, teamAppsArgs, type AppEntry, type CellTeam, type CliStatus, type FeedbackRow, type ProxyError, type WebadminEnv,
+  projectAllApps, projectDetail, projectList, projectTeamApps, statsArgs, teamAppsArgs, type AppEntry, type CellTeam, type CliStatus, type FeedbackDetail, type FeedbackRow, type ProxyError, type WebadminEnv,
 } from '../src/lib/webadmin/feedbackProxy'
 import { isAutoError, summarize } from '../src/lib/webadmin/feedbackStats'
 import { parseLog } from '../src/lib/feedbackLog/parse'
 import { analyzeLog } from '../src/lib/feedbackLog/analyze'
 import { analyzeCornerstone } from '../src/lib/feedbackLog/cornerstone'
 import { multiRefGroups, type ScanLogResult } from '../src/lib/feedbackLog/refScan'
+import { maskSecrets } from '../src/lib/feedbackLog/mask'
+import { keep } from './children'
 
 const BIN = 'webadmin'
 const CLI_TIMEOUT_MS = 45_000
@@ -28,10 +30,10 @@ export interface CliRun { stdout: string, stderr: string, missing: boolean }
 
 function runCli(args: string[]): Promise<CliRun> {
   return new Promise(resolve => {
-    execFile(BIN, args, { timeout: CLI_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } }, (error, stdout, stderr) => {
+    keep(execFile(BIN, args, { timeout: CLI_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } }, (error, stdout, stderr) => {
       const missing = (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
       resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') + (error && !missing && !stderr ? `\n✖ ${error.message}` : ''), missing })
-    })
+    }))
   })
 }
 
@@ -56,17 +58,60 @@ class ProxyFailure extends Error {
 
 const MISSING: ProxyError = { status: 503, error: 'cli_missing', message: 'Chưa cài Webadmin CLI trên máy này: npm i -g @momo-platform/webadmin-cli' }
 
-/** Runs a data command in `env`, switching the CLI's environment first when needed. */
+/** The person's own environment while a read has switched away from it; null when nothing is to be put back. */
+let ownEnv: WebadminEnv | null = null
+/** Where that read switched to. */
+let readEnv: WebadminEnv | null = null
+let closing = false
+
+/** A switch back failed earlier, and the CLI is no longer where that read left it: the person chose again, so leave it. */
+function forgetIfMoved(current: WebadminEnv | null): void {
+  if (ownEnv && current !== readEnv) ownEnv = null
+}
+
+async function putBackEnv(): Promise<void> {
+  if (!ownEnv) return
+  const set = await runCli(['env', 'set', ownEnv])
+  if (!set.missing && !/✖/.test(set.stderr)) ownEnv = null
+  else console.warn(`[webadmin-proxy] could not switch back to ${ownEnv}`)
+}
+
+/** Before the program stops: no new reads, and the person's environment is back. */
+export async function closeWebadmin(): Promise<void> {
+  closing = true
+  await queue
+  if (!ownEnv) return
+  forgetIfMoved((await readStatus()).env)
+  await putBackEnv()
+}
+
+/** The person chose this environment, so nothing older is put back over it. */
+export const setWebadminEnv = (env: WebadminEnv): Promise<CliRun> => serial(async () => {
+  ownEnv = null
+  return runCli(['env', 'set', env])
+})
+
+/** Runs a data command in `env`. A switch is undone right after: the CLI's environment also rules the person's own terminal. */
 async function runInEnv(env: WebadminEnv, args: string[]): Promise<unknown> {
   return serial(async () => {
+    if (closing) throw new ProxyFailure({ status: 503, error: 'stopping', message: 'Đang tắt.' })
     const status = await readStatus()
     if (!status.installed) throw new ProxyFailure(MISSING)
-    if (status.env !== env) {
-      const set = await runCli(['env', 'set', env])
-      if (set.missing) throw new ProxyFailure(MISSING)
-      if (/✖/.test(set.stderr)) throw new ProxyFailure({ status: 502, error: 'env_switch_failed', message: `Không đổi được môi trường sang ${env}.` })
+    forgetIfMoved(status.env)
+    let run: CliRun
+    try {
+      if (status.env !== env) {
+        // Still set when an earlier switch back failed: that one is the person's
+        ownEnv ??= status.env
+        readEnv = env
+        const set = await runCli(['env', 'set', env])
+        if (set.missing) throw new ProxyFailure(MISSING)
+        if (/✖/.test(set.stderr)) throw new ProxyFailure({ status: 502, error: 'env_switch_failed', message: `Không đổi được môi trường sang ${env}.` })
+      }
+      run = await runCli(args)
+    } finally {
+      await putBackEnv()
     }
-    const run = await runCli(args)
     if (run.missing) throw new ProxyFailure(MISSING)
     const out = extractCliJson(run.stdout, run.stderr)
     if (!out.ok) {
@@ -190,7 +235,7 @@ const reply = (status: number, body: unknown): RouteResult => ({ status, body })
 const replyError = (e: ProxyError): RouteResult => ({ status: e.status, body: { success: false, error: e.error, message: e.message } })
 
 /**
- * One proxy route, without HTTP: the page reaches it through handle(), the local AI tools call it directly.
+ * One proxy route, without HTTP: the page reaches it through handleWebadmin(), the local AI tools call it directly.
  * Never throws: failures come back as an error body.
  */
 export async function webadminRoute(route: string, params: URLSearchParams): Promise<RouteResult> {
@@ -316,21 +361,58 @@ export async function webadminRoute(route: string, params: URLSearchParams): Pro
   }
 }
 
-async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-  const blocked = checkLocalRequest(request.method ?? '', request.headers)
+/** A log with its secrets hidden, line by line as the page's own parser does it, and how many there were. */
+export function maskLog(text: string): { text: string, count: number } {
+  let count = 0
+  const lines = text.split(/(\r?\n)/).map((part, n) => {
+    if (n % 2) return part
+    const m = maskSecrets(part)
+    count += m.count
+    return m.text
+  })
+  return { text: lines.join(''), count }
+}
+
+const hide = (text: string): string => maskSecrets(text).text
+
+/** The same answer with secrets hidden in everything people or logs wrote: for App Hub Helper, whose page is a site on the internet. */
+export function maskReply(route: string, r: RouteResult): RouteResult {
+  if (r.status !== 200) return r
+  if (route === '/feedback') {
+    const body = r.body as { rows: FeedbackRow[] }
+    return { ...r, body: { ...body, rows: body.rows.map(row => ({ ...row, text: hide(row.text) })) } }
+  }
+  if (route === '/stats') {
+    const body = r.body as { groups: Array<{ label: string }> }
+    return { ...r, body: { ...body, groups: body.groups.map(g => ({ ...g, label: hide(g.label) })) } }
+  }
+  if (route === '/log') {
+    const body = r.body as { detail: FeedbackDetail, text: string }
+    const log = maskLog(body.text)
+    const detail = { ...body.detail, text: hide(body.detail.text), errorMessage: hide(body.detail.errorMessage) }
+    return { ...r, body: { ...body, detail, text: log.text, masked: log.count } }
+  }
+  return r
+}
+
+/** One request under WEBADMIN_PROXY_PATH (already cut from the URL). pages: App Hub Helper's list of allowed pages. */
+export async function handleWebadmin(request: IncomingMessage, response: ServerResponse, pages?: ReadonlySet<string>): Promise<void> {
+  const blocked = checkLocalRequest(request.method ?? '', request.headers, pages)
   if (blocked) return sendError(response, blocked)
   const url = new URL(request.url ?? '/', 'http://localhost')
-  const result = await webadminRoute(url.pathname.replace(/\/+$/, '') || '/', url.searchParams)
-  send(response, result.status, result.body)
+  const route = url.pathname.replace(/\/+$/, '') || '/'
+  const result = await webadminRoute(route, url.searchParams)
+  const { status, body } = pages ? maskReply(route, result) : result
+  send(response, status, body)
 }
 
 /** Runs `webadmin <args>` (login, install check…) for the local AI tools, after the person allowed it. */
 export async function runWebadmin(args: string[], timeoutMs = CLI_TIMEOUT_MS): Promise<CliRun> {
   return new Promise(resolve => {
-    execFile(BIN, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } }, (error, stdout, stderr) => {
+    keep(execFile(BIN, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } }, (error, stdout, stderr) => {
       const missing = (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
       resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') + (error && !missing && !stderr ? `\n✖ ${error.message}` : ''), missing })
-    })
+    }))
   })
 }
 
@@ -341,7 +423,7 @@ export function webadminProxy(): Plugin {
   // A hook must not return a function: Vite treats it as a middleware that runs after its own.
   const attach = (middlewares: { use: (path: string, fn: (req: IncomingMessage, res: ServerResponse) => void) => unknown }): void => {
     middlewares.use(WEBADMIN_PROXY_PATH, (req, res) => {
-      handle(req, res).catch(() => sendError(res, { status: 500, error: 'proxy_error', message: 'Lỗi proxy Webadmin.' }))
+      handleWebadmin(req, res).catch(() => sendError(res, { status: 500, error: 'proxy_error', message: 'Lỗi proxy Webadmin.' }))
     })
   }
   return {

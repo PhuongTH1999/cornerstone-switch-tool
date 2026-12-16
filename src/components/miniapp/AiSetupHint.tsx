@@ -5,11 +5,9 @@ import { SETUP_SENTENCE } from '../../lib/ai/aiRules'
 /**
  * Shown wherever a page needs Webadmin and it is not ready: the AI can install the CLI and open the SSO login,
  * so the shortest way is one sentence to the AI. Made to stand out: it is the next step for the person.
- * web: the deployed site, where the AI cannot set up Webadmin: the hint is hidden there.
+ * On the web this shows once the helper is connected, and the AI is their own Claude Code.
  */
-export default function AiSetupHint({ web = false }: { web?: boolean }) {
-  // On the deployed site the AI cannot install anything on the person's machine: nothing to offer here
-  if (web) return null
+export default function AiSetupHint() {
   return (
     <div className="ai-hint">
       <span className="ai-hint-icon" aria-hidden="true"><Icon name="sparkle" size={22} /></span>

@@ -1,7 +1,8 @@
-// Browser side of the local Webadmin proxy (server/webadminProxy.ts).
+// Browser side of the local Webadmin proxy (server/webadminProxy.ts): the one on yarn dev, or App Hub Helper.
 import { PROXY_HEADER, WEBADMIN_PROXY_PATH, type AppEntry, type CellTeam, type CliStatus, type FeedbackDetail, type FeedbackList, type WebadminEnv } from './feedbackProxy'
 import type { FeedbackStats } from './feedbackStats'
 import type { ScanLogResult } from '../feedbackLog/refScan'
+import { HelperLinkError, isLinkCode, proxyFetch } from '../helper/link'
 
 export class WebadminError extends Error {
   constructor(readonly code: string, message: string) { super(message) }
@@ -11,23 +12,23 @@ async function get<T>(path: string, params?: Record<string, string>): Promise<T>
   const query = params ? `?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== ''))}` : ''
   let res: Response
   try {
-    res = await fetch(`${WEBADMIN_PROXY_PATH}${path}${query}`, { headers: { [PROXY_HEADER]: '1' }, cache: 'no-store' })
-  } catch {
+    res = await proxyFetch(`${WEBADMIN_PROXY_PATH}${path}${query}`, { headers: { [PROXY_HEADER]: '1' } })
+  } catch (err) {
+    if (err instanceof HelperLinkError) throw new WebadminError(err.code, err.message)
     throw new WebadminError('network', 'Không gọi được proxy Webadmin. App Hub có đang chạy trên máy bạn không?')
   }
-  // On the hosted site the path falls through to index.html: that means "no proxy here".
-  if (!(res.headers.get('content-type') ?? '').includes('application/json')) throw new WebadminError('unavailable', 'Bản web không có proxy Webadmin.')
+  if (!(res.headers.get('content-type') ?? '').includes('application/json')) throw new WebadminError('bad_answer', 'Proxy Webadmin trên máy trả lời không đúng. Thử lại.')
   const body = await res.json() as { success?: boolean, error?: string, message?: string } & T
   if (!res.ok || body.success === false) throw new WebadminError(body.error ?? `http_${res.status}`, body.message ?? `Lỗi ${res.status}.`)
   return body
 }
 
-/** null = this App Hub has no proxy (hosted site). */
+/** null = no way to the machine: a site without the proxy, and the helper is not connected (useHelper says why). */
 export async function fetchStatus(): Promise<CliStatus | null> {
   try {
     return await get<CliStatus>('/status')
   } catch (err) {
-    if (err instanceof WebadminError && err.code === 'unavailable') return null
+    if (err instanceof WebadminError && isLinkCode(err.code)) return null
     throw err
   }
 }
@@ -55,7 +56,8 @@ export const fetchFeedback = (p: ListParams) => get<FeedbackList & { env: Webadm
 /** The user's cell teams (from `webadmin team`), without momo_superapp, which is every app */
 export const fetchTeams = async () => (await get<{ teams: CellTeam[] }>('/teams')).teams
 
-export interface LogResult { env: WebadminEnv, detail: FeedbackDetail, fileName: string, size: number, text: string }
+/** masked: how many values App Hub Helper hid in text before sending it; not there on yarn dev. */
+export interface LogResult { env: WebadminEnv, detail: FeedbackDetail, fileName: string, size: number, text: string, masked?: number }
 
 export const fetchLog = (env: WebadminEnv, autoId: string) => get<LogResult>('/log', { env, autoId })
 

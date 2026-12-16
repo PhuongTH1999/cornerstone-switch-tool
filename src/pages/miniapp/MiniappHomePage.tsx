@@ -5,6 +5,9 @@ import { FILE_IMPORT, useFilePicker } from '../../components/miniapp/LogImport'
 import TeamPicker from '../../components/miniapp/TeamPicker'
 import RangePicker from '../../components/miniapp/RangePicker'
 import AiSetupHint from '../../components/miniapp/AiSetupHint'
+import HelperNotice, { HelperLost } from '../../components/miniapp/HelperNotice'
+import { isLinkCode } from '../../lib/helper/link'
+import { useHelper } from '../../lib/helper/useHelper'
 import { useFeedbackLog } from '../../context/FeedbackLogContext'
 import { shortAppId } from '../../lib/feedbackLog/analyze'
 import { debugApi, type DebugSession } from '../../lib/miniappDebug/api'
@@ -35,7 +38,7 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '
 
 /**
  * Miniapp home: today's feedback in numbers (through the local Webadmin CLI), the error codes that come
- * up most, and shortcuts into the tools. On the hosted site there is no CLI, so only the shortcuts show.
+ * up most, and shortcuts into the tools. On the hosted site the CLI is reached through App Hub Helper; until it is connected only the shortcuts show.
  */
 export default function MiniappHomePage() {
   const today = vnDay(Date.now())
@@ -54,6 +57,7 @@ export default function MiniappHomePage() {
   const [error, setError] = useState('')
   const [sessions, setSessions] = useState<DebugSession[] | null>(null)
   const request = useRef(0)
+  const { epoch } = useHelper()
 
   useEffect(() => {
     let cancelled = false
@@ -84,7 +88,8 @@ export default function MiniappHomePage() {
     }
   }, [])
 
-  useEffect(() => { void checkCli() }, [checkCli])
+  // Again when the helper is connected or comes back
+  useEffect(() => { void checkCli() }, [checkCli, epoch])
 
   const loadStats = useCallback(async (force: boolean) => {
     if (!env || team === null || problem) return
@@ -102,6 +107,8 @@ export default function MiniappHomePage() {
     } catch (err) {
       if (id !== request.current) return
       if (err instanceof WebadminError && err.code === 'not_logged_in') setCli({ kind: 'login' })
+      // HelperLost says it above the numbers
+      if (err instanceof WebadminError && isLinkCode(err.code)) return
       setError(err instanceof Error ? err.message : 'Không đếm được feedback.')
     } finally {
       if (id === request.current) setBusy(false)
@@ -149,6 +156,7 @@ export default function MiniappHomePage() {
       </header>
 
       <CliNotice cli={cli} onRetry={() => void checkCli()} />
+      {cli.kind !== 'web' && cli.kind !== 'checking' && <HelperLost />}
       {cli.kind === 'ok' && env && (
         <Stats env={env} teams={chosen ?? []} range={range} stats={shown} busy={busy} error={error} sessions={sessions} onRetry={() => void loadStats(true)} />
       )}
@@ -164,7 +172,7 @@ export default function MiniappHomePage() {
 /** Why there are no numbers, when there are none */
 function CliNotice({ cli, onRetry }: { cli: CliState, onRetry: () => void }) {
   if (cli.kind === 'checking') return <p className="mh-note" role="status">Đang kiểm tra Webadmin CLI trên máy bạn…</p>
-  if (cli.kind === 'web') return <><p className="notice">Số liệu feedback chỉ có khi chạy App Hub trên máy bạn (<code>yarn dev</code>) và đã cài Webadmin CLI. Ở đây vẫn dùng được các lối tắt bên dưới.</p><AiSetupHint web /></>
+  if (cli.kind === 'web') return <HelperNotice what="xem số liệu feedback" />
   if (cli.kind === 'missing') return <><p className="notice">Chưa cài Webadmin CLI nên chưa có số liệu feedback. <Link to="/miniapp/feedback">Hoặc tự cài theo hướng dẫn ở Log feedback</Link>.</p><AiSetupHint /></>
   if (cli.kind === 'login') return (
     <>

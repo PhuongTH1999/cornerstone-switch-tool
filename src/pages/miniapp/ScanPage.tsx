@@ -9,6 +9,9 @@ import Icon from '../../components/Icon'
 import AppPicker, { type AppCatalog } from '../../components/miniapp/AppPicker'
 import RangePicker from '../../components/miniapp/RangePicker'
 import AiSetupHint from '../../components/miniapp/AiSetupHint'
+import HelperNotice, { HelperLost } from '../../components/miniapp/HelperNotice'
+import { isLinkCode } from '../../lib/helper/link'
+import { useHelper } from '../../lib/helper/useHelper'
 import '../../styles/miniapp.scss'
 
 /** Before the first log is timed: about this long per log (download ~2 MB + read) */
@@ -76,6 +79,7 @@ export default function ScanPage() {
   const stop = useRef(false)
   const [opening, setOpening] = useState('')
   const [openError, setOpenError] = useState('')
+  const { epoch } = useHelper()
 
   const check = useCallback(async () => {
     setCli({ kind: 'checking' })
@@ -90,7 +94,8 @@ export default function ScanPage() {
       setCli({ kind: 'error', message: err instanceof Error ? err.message : 'Không kiểm tra được Webadmin CLI.' })
     }
   }, [])
-  useEffect(() => { void check() }, [check])
+  // Again when the helper is connected or comes back
+  useEffect(() => { void check() }, [check, epoch])
   useEffect(() => { memory.env = env; memory.range = range }, [env, range])
   // Leaving the page stops a running scan (what was read so far stays)
   useEffect(() => () => {
@@ -146,6 +151,10 @@ export default function ScanPage() {
           setScan(s => s && { ...s, error: 'Phiên Webadmin hết hạn giữa chừng. Đăng nhập lại rồi quét tiếp.' })
           break
         }
+        if (err instanceof WebadminError && isLinkCode(err.code)) {
+          setScan(s => s && { ...s, error: 'Mất kết nối với máy của bạn giữa chừng. Kết nối lại rồi quét tiếp.' })
+          break
+        }
         setScan(s => s && { ...s, done: s.done + 1, failed: s.failed + 1 })
       }
     }
@@ -158,7 +167,7 @@ export default function ScanPage() {
     setOpenError('')
     try {
       const res = await fetchLog(scan.env, autoId)
-      await loadText(res.text, res.fileName, `Webadmin · ${ENV_LABEL[res.env]} · #${autoId}`, res.detail)
+      await loadText(res.text, res.fileName, `Webadmin · ${ENV_LABEL[res.env]} · #${autoId}`, res.detail, res.masked)
       navigate('/miniapp/feedback/cornerstone#mount-h')
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : 'Không mở được log.')
@@ -177,7 +186,8 @@ export default function ScanPage() {
       </header>
 
       {cli.kind === 'checking' && <p className="mh-note" role="status">Đang kiểm tra Webadmin CLI trên máy bạn…</p>}
-      {cli.kind === 'web' && <p className="notice">Quét log chỉ chạy khi mở App Hub trên máy bạn (<code>yarn dev</code>) và đã cài Webadmin CLI.</p>}
+      {cli.kind === 'web' && <HelperNotice what="quét log feedback" />}
+      {cli.kind !== 'web' && cli.kind !== 'checking' && <HelperLost />}
       {cli.kind === 'missing' && <p className="notice">Chưa cài Webadmin CLI. Cài bằng <code>npm i -g @momo-platform/webadmin-cli</code>, chạy <code>webadmin login</code>, rồi tải lại trang.</p>}
       {(cli.kind === 'login' || cli.kind === 'error') && (
         <div className={`notice ${cli.kind === 'login' ? 'notice-warning' : 'notice-danger'} mh-login`} role="alert">
@@ -185,7 +195,7 @@ export default function ScanPage() {
           <button type="button" className="btn btn-outline btn-sm" onClick={() => void check()}>Thử lại</button>
         </div>
       )}
-      {(cli.kind === 'web' || cli.kind === 'missing' || cli.kind === 'login') && <AiSetupHint web={cli.kind === 'web'} />}
+      {(cli.kind === 'missing' || cli.kind === 'login') && <AiSetupHint />}
 
       {cli.kind === 'ok' && env && (
         <>

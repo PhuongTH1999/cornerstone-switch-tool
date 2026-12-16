@@ -6,10 +6,11 @@ import { MODULE_DEFS } from '../../modules/registry'
  * draft: a sentence to put in the message box when it opens (the Webadmin setup sentence); nonce makes the same one land again.
  * needsSetup: the AI runs here but Webadmin is not ready, so the top-bar button asks for attention.
  * connected: an AI is connected, shown as a dot on the button.
+ * helperDialog: the dialog that connects this browser to App Hub Helper, and where it was opened from.
  */
-export interface AiPanelState { open: boolean, draft: string | null, nonce: number, needsSetup: boolean, connected: boolean }
+export interface AiPanelState { open: boolean, draft: string | null, nonce: number, needsSetup: boolean, connected: boolean, helperDialog: 'panel' | 'page' | null }
 
-let state: AiPanelState = { open: false, draft: null, nonce: 0, needsSetup: false, connected: false }
+let state: AiPanelState = { open: false, draft: null, nonce: 0, needsSetup: false, connected: false, helperDialog: null }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<AiPanelState>) {
@@ -22,6 +23,8 @@ export function openAiPanel(opts: { draft?: string } = {}) {
 }
 export const closeAiPanel = () => set({ open: false })
 export const toggleAiPanel = () => set({ open: !state.open })
+export const openHelperDialog = (from: 'panel' | 'page') => set({ helperDialog: from })
+export const closeHelperDialog = () => set({ helperDialog: null })
 export const setAiFlags = (flags: Pick<Partial<AiPanelState>, 'needsSetup' | 'connected'>) => {
   if ((flags.needsSetup ?? state.needsSetup) !== state.needsSetup || (flags.connected ?? state.connected) !== state.connected) set(flags)
 }

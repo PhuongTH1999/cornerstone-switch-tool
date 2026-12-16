@@ -1,0 +1,19 @@
+{
+  "name": "@momo-platform/app-hub-helper",
+  "version": "0.1.0",
+  "description": "Cầu nối trên máy bạn để App Hub trên web dùng Claude Code và Webadmin CLI của chính bạn",
+  "type": "module",
+  "bin": {
+    "app-hub-helper": "dist/app-hub-helper.cjs"
+  },
+  "files": [
+    "dist/app-hub-helper.cjs"
+  ],
+  "engines": {
+    "node": ">=18.11"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "node build.mjs"
+  }
+}

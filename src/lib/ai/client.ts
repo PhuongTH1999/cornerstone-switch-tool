@@ -1,50 +1,77 @@
-// Browser side of the local AI proxy (/ai-proxy). The API key goes in once (POST /key) and never comes back.
-import { AI_HEADER, AI_PROXY_PATH, isAiProvider, type AiProvider, type ChatEvent, type WebadminSim } from './aiRules'
+// Browser side of the local AI proxy (/ai-proxy): the one on yarn dev, or App Hub Helper. The API key goes in once (POST /key) and never comes back.
+import { AI_HEADER, AI_PROVIDERS, AI_PROXY_PATH, isAiProvider, type AiProvider, type ChatEvent, type KeyProvider, type WebadminSim } from './aiRules'
+import type { ClaudeCodeStatus } from './claudeCode'
 import { TEAM_AI_PATH, isTeamProvider, type TeamDenied, type TeamProvider, type TeamTurn } from './teamRules'
 import { readToken } from '../hubApi'
+import { HelperLinkError, helperLost, helperState, proxyFetch } from '../helper/link'
 
 export class AiError extends Error {
   constructor(message: string, readonly code: string) { super(message) }
 }
 
+const NO_PROXY = 'Proxy AI trên máy trả lời không đúng. Thử lại.'
+const asAiError = (err: unknown): AiError => (err instanceof HelperLinkError ? new AiError(err.message, err.code) : new AiError('Không gọi được proxy AI trên máy.', 'network'))
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`${AI_PROXY_PATH}${path}`, { ...init, headers: { [AI_HEADER]: '1', 'Content-Type': 'application/json', ...init.headers }, cache: 'no-store' })
-  } catch {
-    throw new AiError('Không gọi được proxy AI trên máy.', 'network')
+    res = await proxyFetch(`${AI_PROXY_PATH}${path}`, { ...init, headers: { [AI_HEADER]: '1', 'Content-Type': 'application/json', ...init.headers } })
+  } catch (err) {
+    throw asAiError(err)
   }
   const isJson = (res.headers.get('content-type') ?? '').includes('application/json')
-  // The hosted site has no proxy: the request falls through to index.html
-  if (!isJson) throw new AiError('Khung chat AI chỉ chạy khi mở App Hub trên máy bạn (yarn dev).', 'unavailable')
+  if (!isJson) throw new AiError(NO_PROXY, 'bad_answer')
   const body = await res.json() as { success?: boolean, message?: string, error?: string }
   if (!res.ok || body.success === false) throw new AiError(body.message ?? `Lỗi ${res.status}`, body.error ?? 'error')
   return body as T
 }
 
 export interface ProviderStatus { connected: boolean, keyTail: string, model: string, todayTurns: number, todayUsd: number, todayTokens: number }
-export type AiStatus = Record<AiProvider, ProviderStatus>
+export type AiStatus = Record<AiProvider, ProviderStatus> & { claudeCode: ClaudeCodeStatus }
 
-export const fetchAiStatus = () => call<{ providers: AiStatus }>('/status').then(r => r.providers)
-export const saveApiKey = (provider: AiProvider, key: string) => call<{ keyTail: string }>('/key', { method: 'POST', body: JSON.stringify({ provider, key }) })
-export const deleteApiKey = (provider: AiProvider) => call<unknown>(`/key?provider=${provider}`, { method: 'DELETE' })
+const NOT_CONNECTED: ProviderStatus = { connected: false, keyTail: '', model: '', todayTurns: 0, todayUsd: 0, todayTokens: 0 }
+/** Through the helper there is only Claude Code: the AIs that need a key count as not connected. */
+export function readAiStatus(r: { providers: Partial<Record<AiProvider, ProviderStatus>>, claudeCode: ClaudeCodeStatus }, viaHelper: boolean): AiStatus {
+  const providers = Object.fromEntries(AI_PROVIDERS.map(p => [p, (!viaHelper || p === 'claude_code') && r.providers[p] || NOT_CONNECTED])) as Record<AiProvider, ProviderStatus>
+  return { ...providers, claudeCode: r.claudeCode }
+}
+export const fetchAiStatus = () => call<Parameters<typeof readAiStatus>[0]>('/status').then(r => readAiStatus(r, helperState().web))
+export const saveApiKey = (provider: KeyProvider, key: string) => call<{ keyTail: string }>('/key', { method: 'POST', body: JSON.stringify({ provider, key }) })
+export const deleteApiKey = (provider: KeyProvider) => call<unknown>(`/key?provider=${provider}`, { method: 'DELETE' })
 export const answerPermission = (id: string, allow: boolean) => call<unknown>('/permission', { method: 'POST', body: JSON.stringify({ id, allow }) })
 export const resetChat = (chatId: string) => call<unknown>('/reset', { method: 'POST', body: JSON.stringify({ chatId }) })
 
 /** Sends one message and calls onEvent for each server-sent event until the turn ends. */
 /** page: where the person is in App Hub ("Miniapp · Log feedback"), so the AI can answer about what they see. */
 export async function streamChat(provider: AiProvider, chatId: string, text: string, shareUserText: boolean, simulate: WebadminSim | null, page: string, onEvent: (e: ChatEvent) => void, signal: AbortSignal): Promise<void> {
-  const res = await fetch(`${AI_PROXY_PATH}/chat`, {
-    method: 'POST', signal, cache: 'no-store',
-    headers: { [AI_HEADER]: '1', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, chatId, text, shareUserText, simulate, page }),
-  })
+  let res: Response
+  try {
+    res = await proxyFetch(`${AI_PROXY_PATH}/chat`, {
+      method: 'POST', signal,
+      headers: { [AI_HEADER]: '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, chatId, text, shareUserText, simulate, page }),
+    })
+  } catch (err) {
+    if (signal.aborted) throw err
+    throw asAiError(err)
+  }
   const type = res.headers.get('content-type') ?? ''
   if (!type.includes('text/event-stream')) {
     const body = type.includes('application/json') ? await res.json() as { message?: string } : {}
-    throw new AiError(body.message ?? 'Khung chat AI chỉ chạy khi mở App Hub trên máy bạn (yarn dev).', 'chat_failed')
+    throw new AiError(body.message ?? NO_PROXY, 'chat_failed')
   }
-  await readEvents(res, onEvent)
+  // A helper that stops mid-answer either breaks the stream or just ends it: the last event tells
+  let ended = false
+  let broken: unknown = null
+  try {
+    await readEvents(res, e => { ended = e.type === 'done' || e.type === 'error'; onEvent(e) })
+  } catch (err) {
+    broken = err
+  }
+  if (signal.aborted || (ended && !broken)) return
+  const lost = await helperLost()
+  if (lost) throw new AiError(lost.message, lost.code)
+  if (broken) throw helperState().web ? new AiError('Câu trả lời bị ngắt giữa chừng. Thử lại.', 'network') : broken
 }
 
 /** Reads server-sent events until the stream ends. */
@@ -69,7 +96,7 @@ async function readEvents(res: Response, onEvent: (e: ChatEvent) => void): Promi
 
 const PROVIDER_KEY = 'miniapp.ai.provider'
 export const savedProvider = (): AiProvider | null => { try { const v = localStorage.getItem(PROVIDER_KEY); return isAiProvider(v) ? v : null } catch { return null } }
-export const saveProvider = (p: AiProvider): void => { try { localStorage.setItem(PROVIDER_KEY, p) } catch { /* private mode */ } }
+export const saveProvider = (p: AiProvider | null): void => { try { if (p) localStorage.setItem(PROVIDER_KEY, p); else localStorage.removeItem(PROVIDER_KEY) } catch { /* private mode */ } }
 
 const SHARE_KEY = 'miniapp.ai.shareUserText'
 export const savedShareUserText = (): boolean => { try { return localStorage.getItem(SHARE_KEY) === '1' } catch { return false } }
@@ -111,7 +138,7 @@ const TEAM_PROVIDER_KEY = 'appHub.teamAi.provider'
 export const savedTeamProvider = (): TeamProvider | null => { try { const v = localStorage.getItem(TEAM_PROVIDER_KEY); return isTeamProvider(v) ? v : null } catch { return null } }
 export const saveTeamProvider = (p: TeamProvider): void => { try { localStorage.setItem(TEAM_PROVIDER_KEY, p) } catch { /* private mode */ } }
 
-/** Where the panel's AI comes from on yarn dev: the team AI (default) or the person's own key */
+/** Where the panel's AI comes from on yarn dev: the team AI (default) or the person's own (a key, or Claude Code) */
 export type AiSource = 'team' | 'local'
 const SOURCE_KEY = 'appHub.aiPanel.source'
 export const savedSource = (): AiSource => { try { return localStorage.getItem(SOURCE_KEY) === 'local' ? 'local' : 'team' } catch { return 'team' } }

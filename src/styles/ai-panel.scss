@@ -8,7 +8,7 @@
   z-index: 25;
   display: flex;
   flex-direction: column;
-  width: min(var(--ai-panel-w, 560px), 100vw);
+  width: min(var(--ai-panel-w, 560px), 100%);
   border-left: 1px solid var(--border);
   background: var(--surface);
   box-shadow: -18px 0 44px rgb(0 0 0 / 0.16);
@@ -82,4 +82,60 @@
   &:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
   &.is-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, var(--surface)); }
 }
+.ai-empty-card { width: 100%; max-width: 420px; text-align: left; }
 .ai-panel-note { margin: -4px 14px 10px; font-size: var(--text-xs); }
+
+// App Hub Helper (deployed site): the pairing dialog, the problem cards, what the machine has
+.ai-chip-warn { background: var(--warning-soft); color: var(--warning); }
+.hp-text { margin: 0; color: var(--text); font-size: var(--text-sm); }
+.hp-sub { display: block; }
+.hp-stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.hp-page { max-width: 760px; }
+.hp-cmd { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 8px 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: #17171a; color: #f0f0f2;
+  code { flex: 1; min-width: 0; padding: 0; background: none; color: inherit; font-family: var(--font-code); font-size: var(--text-xs); overflow-wrap: anywhere; user-select: all; }
+  .btn { flex: none; border-color: #4a4a52; background: #2a2a30; color: #fff; }
+  .btn:hover:not(:disabled) { background: #3a3a42; }
+}
+.hp-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--bg-secondary); color: var(--text-muted); font-size: var(--text-xs); font-weight: 700;
+  &.is-ok { background: var(--success-soft); color: var(--success); }
+  &.is-warn { background: var(--warning-soft); color: var(--warning); }
+}
+.hp-trouble { border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); text-align: left; }
+.hp-trouble-head { display: flex; align-items: center; gap: 10px; font-size: var(--text-sm); }
+.hp-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm);
+  li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; }
+  li + li { border-top: 1px solid var(--border); }
+  li:first-child { padding-top: 0; }
+  li:last-child { padding-bottom: 0; }
+  li > div { display: flex; flex: 1; flex-direction: column; min-width: 140px; }
+}
+
+.hp-dialog { font-size: var(--text-sm);
+  &:focus { outline: none; }
+  // While the browser asks (top left), the dialog moves out of the way
+  &.is-waiting { margin: auto 24px 24px auto; width: min(400px, calc(100vw - 32px)); }
+}
+@media (max-width: 640px) { .hp-dialog.is-waiting { margin: auto auto 16px; } }
+.hp-steps { display: flex; flex-direction: column; gap: var(--space-4); margin: 0 0 var(--space-3); padding: 0; list-style: none; counter-reset: hp;
+  li { position: relative; display: flex; flex-direction: column; gap: 6px; padding-left: 36px; counter-increment: hp; }
+  li::before { content: counter(hp); position: absolute; top: -2px; left: 0; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: #fff; font-size: var(--text-xs); font-weight: 700; }
+}
+.hp-problem { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--space-3); padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); border-radius: var(--radius); background: var(--warning-soft); }
+.hp-wait { display: flex; align-items: center; gap: var(--space-3);
+  > div { display: flex; flex: 1; flex-direction: column; }
+}
+.hp-spin { flex: none; width: 20px; height: 20px; }
+.hp-code-form { display: flex; flex-direction: column; gap: 10px; }
+.hp-code { width: min(100%, 230px); min-height: 52px; padding: 0 8px 0 16px; border: 2px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); color: var(--text); font-family: var(--font-code); font-size: 24px; letter-spacing: 0.32em;
+  &:focus { border-color: var(--primary); outline: none; box-shadow: var(--focus-ring); }
+  &[aria-invalid='true'] { border-color: var(--danger); }
+}
+.hp-code-error { margin: 0; color: var(--danger); }
+// AI answers: pictures stay text, links say where they go
+.ai-no-img { color: var(--text-muted); font-size: var(--text-xs);
+  code { margin-left: 6px; white-space: normal; overflow-wrap: anywhere; }
+}
+.ai-link-to { color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+// Waiting for "y" in the Terminal
+.ai-ask.is-cut, .ai-ask.is-stopped { border-color: var(--border); background: none; }
+.ai-ask-cmd { padding: 8px 12px; border-radius: var(--radius); background: #17171a; color: #f0f0f2; font-family: var(--font-code); font-size: var(--text-xs); overflow-wrap: anywhere; }

@@ -3,6 +3,9 @@ import { useFeedbackLog } from '../../context/FeedbackLogContext'
 import TeamPicker from './TeamPicker'
 import AppPicker, { type AppCatalog } from './AppPicker'
 import AiSetupHint from './AiSetupHint'
+import HelperNotice, { HelperLost } from './HelperNotice'
+import { isLinkCode } from '../../lib/helper/link'
+import { useHelper } from '../../lib/helper/useHelper'
 import { ENVS, ENV_LABEL, MAX_PAGE_SIZE, SCAN_MAX_APPS, type CellTeam, type CliStatus, type FeedbackList, type WebadminEnv } from '../../lib/webadmin/feedbackProxy'
 import { WebadminError, addDays, fetchApps, fetchFeedback, fetchLog, fetchStatus, fetchTeams, saveTeams, savedTeams, vnClock, vnDay, vnRange, type ListLink } from '../../lib/webadmin/client'
 
@@ -37,6 +40,7 @@ const rangeLabel = (f: Filters) =>
 /** Lists feedback straight from Webadmin through the local CLI proxy and opens a row's log in the analysis tabs. */
 export default function WebadminFeedback({ onUseFile, onAvailability, link }: { onUseFile?: () => void, onAvailability?: (available: boolean) => void, link?: ListLink | null }) {
   const { loadText } = useFeedbackLog()
+  const { epoch } = useHelper()
   const today = vnDay(Date.now())
   const [status, setStatus] = useState<StatusState>({ kind: 'checking' })
   // A link from the Miniapp home (an error group, a mini app) sets the filters and loads them
@@ -73,7 +77,8 @@ export default function WebadminFeedback({ onUseFile, onAvailability, link }: { 
     }
   }, [onAvailability])
 
-  useEffect(() => { void check() }, [check])
+  // Again when the helper is connected or comes back
+  useEffect(() => { void check() }, [check, epoch])
 
   const load = useCallback(async (f: Filters, pageNo: number) => {
     if (!f.env) return
@@ -89,6 +94,8 @@ export default function WebadminFeedback({ onUseFile, onAvailability, link }: { 
     } catch (err) {
       if (err instanceof WebadminError && err.code === 'not_logged_in') setNeedLogin(true)
       if (err instanceof WebadminError && err.code === 'cli_missing') void check()
+      // HelperLost says it above the list; the first list loads once the helper is back
+      if (err instanceof WebadminError && isLinkCode(err.code)) { if (!memory.list) autoLoaded.current = false; return }
       setError(err instanceof Error ? err.message : 'Không lấy được feedback.')
     } finally {
       setBusy(false)
@@ -117,7 +124,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability, link }: { 
       const res = await fetchLog(listEnv, autoId)
       memory.opened.add(autoId)
       setRowState(s => ({ ...s, [autoId]: {} }))
-      await loadText(res.text, res.fileName, `Webadmin · ${ENV_LABEL[res.env]} · #${autoId}`, res.detail)
+      await loadText(res.text, res.fileName, `Webadmin · ${ENV_LABEL[res.env]} · #${autoId}`, res.detail, res.masked)
       window.scrollTo({ top: 0 })
     } catch (err) {
       if (err instanceof WebadminError && err.code === 'not_logged_in') setNeedLogin(true)
@@ -131,12 +138,14 @@ export default function WebadminFeedback({ onUseFile, onAvailability, link }: { 
   }
 
   if (status.kind === 'checking') return <div className="panel wa-bar" role="status">Đang kiểm tra Webadmin CLI trên máy bạn…</div>
-  if (status.kind === 'web') return <StateCard tone="muted" title="Đang mở bản web" onUseFile={onUseFile}>
-    <p>Lấy từ Webadmin chỉ chạy khi bạn mở App Hub trên máy mình (<code>yarn dev</code>), vì lệnh <code>webadmin</code> dùng phiên đăng nhập SSO của riêng bạn.{onUseFile ? ' Trên bản web, hãy nạp file log.' : ''}</p>
-    <AiSetupHint web />
-  </StateCard>
-  if (status.kind === 'error') return <StateCard tone="warning" title="Không kiểm tra được Webadmin CLI" onRetry={check} onUseFile={onUseFile}><p>{status.message}</p></StateCard>
-  if (!status.status.installed) return <StateCard tone="warning" title="Chưa cài Webadmin CLI" onRetry={check} onUseFile={onUseFile}>
+  if (status.kind === 'web') return (
+    <div className="fl-stack">
+      <HelperNotice what="lấy feedback từ Webadmin" />
+      {onUseFile && <div className="wa-state-actions"><button type="button" className="btn btn-outline" onClick={onUseFile}>Chuyển sang Nạp file log</button></div>}
+    </div>
+  )
+  if (status.kind === 'error') return <StateCard title="Không kiểm tra được Webadmin CLI" onRetry={check} onUseFile={onUseFile}><p>{status.message}</p></StateCard>
+  if (!status.status.installed) return <StateCard title="Chưa cài Webadmin CLI" onRetry={check} onUseFile={onUseFile}>
     <AiSetupHint />
     <p>Hoặc tự cài một lần trên máy bạn, chạy <code>webadmin login</code>, rồi bấm Kiểm tra lại.</p>
     <pre className="wa-cmd">npm i -g @momo-platform/webadmin-cli</pre>
@@ -148,6 +157,7 @@ export default function WebadminFeedback({ onUseFile, onAvailability, link }: { 
 
   return (
     <div className="fl-stack">
+      <HelperLost />
       {/* Nothing to say while connected; only a missing or expired login needs the user */}
       {needLogin && (
         <div className="notice notice-warning wa-login" role="alert">
@@ -270,10 +280,10 @@ export default function WebadminFeedback({ onUseFile, onAvailability, link }: { 
   )
 }
 
-function StateCard({ tone, title, children, onRetry, onUseFile }: { tone: 'warning' | 'muted', title: string, children: ReactNode, onRetry?: () => void, onUseFile?: () => void }) {
+function StateCard({ title, children, onRetry, onUseFile }: { title: string, children: ReactNode, onRetry?: () => void, onUseFile?: () => void }) {
   return (
     <section className="panel wa-state" aria-label={title}>
-      <h2 className="wa-state-title"><span className={`wa-dot ${tone === 'warning' ? 'is-warn' : 'is-muted'}`} aria-hidden="true" />{title}</h2>
+      <h2 className="wa-state-title"><span className="wa-dot is-warn" aria-hidden="true" />{title}</h2>
       {children}
       <div className="wa-state-actions">
         {onRetry && <button type="button" className="btn btn-outline" onClick={onRetry}>Kiểm tra lại</button>}

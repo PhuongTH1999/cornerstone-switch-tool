@@ -136,7 +136,7 @@ function Overview({ log }: { log: LoadedLog }) {
           <div><strong>{fmt.int(o.lineCount)}</strong><span>dòng log, {o.batches} lô</span></div>
           <div><strong>{o.issues.length}</strong><span>vấn đề phát hiện</span></div>
           <div><strong>{noisePct}%</strong><span>là log nền</span></div>
-          <div><strong>{fmt.int(o.maskedCount)}</strong><span>chỗ nhạy cảm đã che</span></div>
+          <div><strong>{fmt.int(o.maskedCount + (log.maskedBefore ?? 0))}</strong><span>chỗ nhạy cảm đã che</span></div>
         </div>
       </section>
 

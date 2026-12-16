@@ -1,6 +1,6 @@
 // Rules for the local AI proxy (/ai-proxy): who may call it, what a key looks like, what the tools accept.
 // Pure functions, shared by the Vite middleware (server/aiProxy.ts) and the tests.
-import { headerValue, isLocalHost, type HeaderBag, type ProxyError, type WebadminEnv } from '../webadmin/feedbackProxy'
+import { headerValue, isLocalHost, originAllowed, type HeaderBag, type ProxyError, type WebadminEnv } from '../webadmin/feedbackProxy'
 import { MAX_RANGE_DAYS, rangeBounds, rangeProblem, type RangeChoice } from '../webadmin/client'
 
 export const AI_PROXY_PATH = '/ai-proxy'
@@ -15,9 +15,15 @@ export const AI_PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 }
 /** Where people create a personal API key (opened in a new tab; App Hub never sees the login). */
 export const CONSOLE_KEYS_URL = 'https://platform.claude.com/settings/keys'
 
-export type AiProvider = 'claude' | 'gemini' | 'minimax'
-export const AI_PROVIDERS: AiProvider[] = ['claude', 'gemini', 'minimax']
-export const isAiProvider = (v: unknown): v is AiProvider => v === 'claude' || v === 'gemini' || v === 'minimax'
+/** AIs that connect with a personal API key. */
+export type KeyProvider = 'claude' | 'gemini' | 'minimax'
+export const KEY_PROVIDERS: KeyProvider[] = ['claude', 'gemini', 'minimax']
+export const isKeyProvider = (v: unknown): v is KeyProvider => v === 'claude' || v === 'gemini' || v === 'minimax'
+
+/** claude_code: the Claude Code CLI on this machine, with the account signed in there. No key. */
+export type AiProvider = KeyProvider | 'claude_code'
+export const AI_PROVIDERS: AiProvider[] = [...KEY_PROVIDERS, 'claude_code']
+export const isAiProvider = (v: unknown): v is AiProvider => isKeyProvider(v) || v === 'claude_code'
 
 export interface ProviderInfo {
   name: string
@@ -38,7 +44,7 @@ export interface ProviderInfo {
   showsCost: boolean
 }
 
-export const PROVIDER_INFO: Record<AiProvider, ProviderInfo> = {
+export const PROVIDER_INFO: Record<KeyProvider, ProviderInfo> = {
   claude: {
     name: 'Claude', logo: 'C', keysUrl: CONSOLE_KEYS_URL, keysSite: 'Claude Console', placeholder: 'sk-ant-api03-…',
     usageUrl: 'https://platform.claude.com/settings/limits', usageLabel: 'Đặt giới hạn chi tiêu',
@@ -62,22 +68,20 @@ export const PROVIDER_INFO: Record<AiProvider, ProviderInfo> = {
   },
 }
 
+export const providerName = (p: AiProvider): string => (p === 'claude_code' ? 'Claude Code' : PROVIDER_INFO[p].name)
+export const providerLogo = (p: AiProvider): string => PROVIDER_INFO[p === 'claude_code' ? 'claude' : p].logo
+
 // Model names and addresses live in ./models (no imports there, so the Vercel function can use them too)
 export { GEMINI_FALLBACK_MODEL, MINIMAX_BASE_URL, MINIMAX_FALLBACK_MODEL, MINIMAX_MODELS_URL, isPassingError, pickGeminiModel, pickMinimaxModel } from './models'
 
 /** The one sentence that makes the AI set up the Webadmin CLI. */
 export const SETUP_SENTENCE = 'Thiết lập Webadmin cho App Hub giúp tôi.'
 
-export function checkAiRequest(method: string, headers: HeaderBag): ProxyError | null {
+export function checkAiRequest(method: string, headers: HeaderBag, pages?: ReadonlySet<string>): ProxyError | null {
   if (!['GET', 'POST', 'DELETE'].includes(method)) return { status: 405, error: 'method_not_allowed', message: 'Phương thức không hỗ trợ.' }
   if (!isLocalHost(headerValue(headers, 'host'))) return { status: 403, error: 'not_local', message: 'Proxy AI chỉ chạy trên máy của bạn (localhost).' }
   if (headerValue(headers, AI_HEADER) !== '1') return { status: 403, error: 'missing_header', message: 'Thiếu header của App Hub.' }
-  const origin = headerValue(headers, 'origin')
-  if (origin) {
-    let host = ''
-    try { host = new URL(origin).host } catch { /* invalid origin */ }
-    if (!host || !isLocalHost(host)) return { status: 403, error: 'origin_not_allowed', message: 'Chỉ trang App Hub chạy trên máy này được gọi.' }
-  }
+  if (!originAllowed(headerValue(headers, 'origin'), pages)) return { status: 403, error: 'origin_not_allowed', message: 'Chỉ trang App Hub chạy trên máy này được gọi.' }
   return null
 }
 
@@ -109,7 +113,7 @@ export function parseMinimaxKey(value: unknown): string | null {
   return MINIMAX_KEY_RE.test(key) ? key : null
 }
 
-export const parseProviderKey = (provider: AiProvider, value: unknown): string | null =>
+export const parseProviderKey = (provider: KeyProvider, value: unknown): string | null =>
   provider === 'claude' ? parseApiKey(value) : provider === 'gemini' ? parseGeminiKey(value) : parseMinimaxKey(value)
 
 /** The last 4 characters, the only part of the key ever shown. */
@@ -176,7 +180,7 @@ export const ACTION_TOOLS = new Set(['webadmin_login', 'install_webadmin_cli', '
 /** Shown in the Cho phép / Từ chối card. */
 export function actionText(tool: string, input: Record<string, unknown>): { title: string, detail: string } {
   if (tool === 'webadmin_login') return { title: 'Chạy webadmin login?', detail: 'Trình duyệt sẽ mở trang đăng nhập SSO MoMo. Bạn tự đăng nhập ở đó; App Hub và AI không thấy mật khẩu.' }
-  if (tool === 'install_webadmin_cli') return { title: 'Cài Webadmin CLI?', detail: 'Chạy npm i -g @momo-platform/webadmin-cli từ kho Nexus nội bộ của MoMo.' }
+  if (tool === 'install_webadmin_cli') return { title: 'Cài Webadmin CLI?', detail: 'Chạy npm i -g @momo-platform/webadmin-cli từ kho nội bộ của MoMo (artifacts.mservice.com.vn).' }
   if (tool === 'webadmin_set_env') return { title: `Đổi môi trường Webadmin sang ${String(input.env)}?`, detail: 'Đổi cho cả lệnh webadmin trong terminal của bạn.' }
   return { title: `Chạy ${tool}?`, detail: '' }
 }
@@ -229,6 +233,9 @@ export const simStart = (mode: WebadminSim): SimState => ({ installed: mode !== 
 /** Seconds to wait before the n-th automatic retry (n from 1). */
 export const retryDelayMs = (n: number): number => [2000, 5000][n - 1] ?? 5000
 
+/** no: refused there; timeout: nobody answered; unavailable: the helper has no window to ask in. */
+export type TerminalRefusal = 'no' | 'timeout' | 'unavailable'
+
 export type ChatEvent =
   /** The pretend Webadmin state changed (debug mode only). */
   | { type: 'sim', state: SimState }
@@ -241,7 +248,10 @@ export type ChatEvent =
   | { type: 'tool_progress', id: string, text: string }
   | { type: 'tool_done', id: string, ok: boolean, summary: string }
   | { type: 'permission', id: string, title: string, detail: string }
-  | { type: 'permission_done', id: string, allowed: boolean }
+  /** App Hub Helper only: allowed in the page, now waiting for "y" in the terminal, where this command is shown. */
+  | { type: 'permission_terminal', id: string, command: string }
+  /** terminal: why the terminal step said no; left out when the page itself refused or everything was allowed. */
+  | { type: 'permission_done', id: string, allowed: boolean, terminal?: TerminalRefusal }
   | { type: 'done', costUsd: number, todayUsd: number, todayTurns: number, todayTokens: number }
   /** retry: a passing problem (busy, rate limit, network): the page offers Thử lại. */
   | { type: 'error', message: string, retry?: boolean }

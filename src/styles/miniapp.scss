@@ -1526,7 +1526,7 @@ $dbg-types: (nav: var(--fl-c5), bridge: var(--fl-c7), api: var(--info), render: 
   &:disabled { cursor: not-allowed; opacity: 0.55; }
 }
 .ai-logo { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; color: #fff; font-size: 13px; font-weight: 700; }
-.ai-logo-claude { background: #d97757; }
+.ai-logo-claude, .ai-logo-claude_code { background: #d97757; }
 .ai-logo-gpt { background: #10a37f; }
 .ai-logo-gemini { background: #4b7bec; }
 .ai-card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }

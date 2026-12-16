@@ -73,3 +73,6 @@ package-lock.json
 /yarn.lock
 
 /scan
+
+# App Hub Helper bundle (npm run helper:build)
+/packages/*/dist/

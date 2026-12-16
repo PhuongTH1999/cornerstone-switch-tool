@@ -1,4 +1,5 @@
-// Local AI proxy: App Hub page → /ai-proxy/* → Claude API or Gemini API, with the person's own API key.
+// Local AI proxy: App Hub page → /ai-proxy/* → Claude API, Gemini API or MiniMax with the person's own API key,
+// or their own Claude Code on this machine (server/claudeCode.ts).
 // Runs only on the Vite dev/preview server on their machine, like the Webadmin proxy.
 // - Keys live in the macOS Keychain (elsewhere: ~/.app-hub/<provider>-key, mode 0600). The page never gets them back.
 // - The AI reads feedback through tools that call the Webadmin proxy routes on this machine; what goes to
@@ -15,7 +16,7 @@ import type { Plugin } from 'vite'
 import Anthropic from '@anthropic-ai/sdk'
 import {
   ACTION_TOOLS, AI_MODEL, TOOL_TITLE, toolBrief, AI_PROVIDERS, AI_PROXY_PATH, GEMINI_FALLBACK_MODEL, MINIMAX_BASE_URL, MINIMAX_FALLBACK_MODEL, MINIMAX_MODELS_URL, PROVIDER_INFO, pickMinimaxModel, SETUP_SENTENCE, actionText, checkAiRequest, costUsd,
-  isAiProvider, isAutoId, isPassingError, retryDelayMs, isWebadminSim, simStart, type SimState, type WebadminSim, keyTail, parseProviderKey, pickGeminiModel, toolApps, toolRange, toolTeams, type AiProvider, type ChatEvent,
+  isAiProvider, isAutoId, isKeyProvider, providerName, isPassingError, retryDelayMs, isWebadminSim, simStart, type SimState, type WebadminSim, keyTail, parseProviderKey, pickGeminiModel, toolApps, toolRange, toolTeams, type AiProvider, type ChatEvent, type KeyProvider, type TerminalRefusal,
 } from '../src/lib/ai/aiRules'
 import { vnDay } from '../src/lib/webadmin/client'
 import type { AppEntry, FeedbackDetail, FeedbackRow, ProxyError } from '../src/lib/webadmin/feedbackProxy'
@@ -24,21 +25,25 @@ import { parseLog } from '../src/lib/feedbackLog/parse'
 import { analyzeLog } from '../src/lib/feedbackLog/analyze'
 import { analyzeCornerstone } from '../src/lib/feedbackLog/cornerstone'
 import { aggregateScan, multiRefGroups, type ScanLogResult } from '../src/lib/feedbackLog/refScan'
-import { runWebadmin, webadminRoute, webadminStatus } from './webadminProxy'
+import { MCP_ROUTE } from '../src/lib/ai/claudeCode'
+import { MAX_HELPER_CHATS } from '../src/lib/helper/protocol'
+import { claudeCodeModel, claudeCodeStatus, claudeCodeTurn, handleMcp } from './claudeCode'
+import { keep } from './children'
+import { runWebadmin, setWebadminEnv, webadminRoute, webadminStatus } from './webadminProxy'
 
 // ---------- the keys ----------
 const ACCOUNT = 'api-key'
 const DIR = join(homedir(), '.app-hub')
 const onMac = process.platform === 'darwin'
-const service = (p: AiProvider) => `app-hub-${p}`
-const keyFile = (p: AiProvider) => join(DIR, `${p}-key`)
+const service = (p: KeyProvider) => `app-hub-${p}`
+const keyFile = (p: KeyProvider) => join(DIR, `${p}-key`)
 
 const run = (bin: string, args: string[], timeout = 15_000) => new Promise<{ ok: boolean, stdout: string }>(resolve => {
   execFile(bin, args, { timeout }, (error, stdout) => resolve({ ok: !error, stdout: String(stdout ?? '') }))
 })
 
-const cachedKeys = new Map<AiProvider, string | null>()
-async function readKey(p: AiProvider): Promise<string | null> {
+const cachedKeys = new Map<KeyProvider, string | null>()
+async function readKey(p: KeyProvider): Promise<string | null> {
   if (cachedKeys.has(p)) return cachedKeys.get(p) ?? null
   let key: string | null
   if (onMac) {
@@ -50,7 +55,7 @@ async function readKey(p: AiProvider): Promise<string | null> {
   cachedKeys.set(p, key)
   return key
 }
-async function saveKey(p: AiProvider, key: string): Promise<boolean> {
+async function saveKey(p: KeyProvider, key: string): Promise<boolean> {
   if (onMac) {
     // -U updates an existing item. The key is an argv entry for a moment (local machine only).
     const r = await run('security', ['add-generic-password', '-U', '-s', service(p), '-a', ACCOUNT, '-l', `App Hub · ${PROVIDER_INFO[p].name} API key`, '-w', key])
@@ -62,7 +67,7 @@ async function saveKey(p: AiProvider, key: string): Promise<boolean> {
   cachedKeys.set(p, key)
   return true
 }
-async function deleteKey(p: AiProvider): Promise<void> {
+async function deleteKey(p: KeyProvider): Promise<void> {
   if (onMac) await run('security', ['delete-generic-password', '-s', service(p), '-a', ACCOUNT])
   else await rm(keyFile(p), { force: true })
   cachedKeys.set(p, null)
@@ -284,7 +289,13 @@ async function route<T>(path: string, params: Record<string, string>): Promise<T
 
 const today = () => vnDay(Date.now())
 
-interface ToolContext { sim: SimState | null, shareUserText: boolean, emit: (e: ChatEvent) => void, ask: (title: string, detail: string) => Promise<boolean> }
+const WEBADMIN_CLI = '@momo-platform/webadmin-cli'
+// https: over plain http anyone on the network could answer with a package of their own
+const INSTALL_ARGS = ['install', '-g', WEBADMIN_CLI, '--@momo-platform:registry=https://artifacts.mservice.com.vn/repository/momo-app/']
+const actionCommand = (tool: string, env: string): string =>
+  (tool === 'install_webadmin_cli' ? `npm ${INSTALL_ARGS.join(' ')}` : tool === 'webadmin_login' ? 'webadmin login' : `webadmin env set ${env}`)
+
+interface ToolContext { sim: SimState | null, shareUserText: boolean, emit: (e: ChatEvent) => void, /** command: what really runs, for the terminal; null when nothing does. */ ask: (title: string, detail: string, command: string | null) => Promise<boolean> }
 
 async function runTool(name: string, input: Record<string, unknown>, ctx: ToolContext, progress: (text: string) => void = () => undefined): Promise<{ content: string, summary: string }> {
   const json = (value: unknown) => JSON.stringify(maskDeep(value))
@@ -379,7 +390,9 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
     const env = input.env
     if (name === 'webadmin_set_env' && env !== 'production' && env !== 'staging' && env !== 'uat') throw new Error('env không hợp lệ.')
     const text = actionText(name, input)
-    if (!await ctx.ask(sim ? `(giả lập) ${text.title}` : text.title, sim ? 'Chế độ giả lập: bấm Cho phép cũng không chạy lệnh thật.' : text.detail)) return { content: 'Người dùng đã từ chối. Không chạy.', summary: 'Bị từ chối' }
+    if (!await ctx.ask(sim ? `(giả lập) ${text.title}` : text.title, sim ? 'Chế độ giả lập: bấm Cho phép cũng không chạy lệnh thật.' : text.detail, sim ? null : actionCommand(name, String(env)))) {
+      return { content: 'Người dùng đã từ chối hoặc chưa xác nhận. Không chạy.', summary: 'Không chạy' }
+    }
     if (sim) {
       // Dry run: only the pretend state moves on
       if (name === 'install_webadmin_cli') sim.installed = true
@@ -391,13 +404,13 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
     let out
     if (name === 'install_webadmin_cli') {
       const r = await new Promise<{ ok: boolean, out: string }>(resolve => {
-        execFile('npm', ['install', '-g', '@momo-platform/webadmin-cli', '--@momo-platform:registry=http://nexus.mservice.com.vn:8081/repository/momo-app/'], { timeout: 300_000, maxBuffer: 4 * 1024 * 1024 },
-          (error, stdout, stderr) => resolve({ ok: !error, out: `${stdout}\n${stderr}`.trim().slice(-800) }))
+        keep(execFile('npm', INSTALL_ARGS, { timeout: 300_000, maxBuffer: 4 * 1024 * 1024 },
+          (error, stdout, stderr) => resolve({ ok: !error, out: `${stdout}\n${stderr}`.trim().slice(-800) })))
       })
-      return { content: json({ ok: r.ok, output: r.out }), summary: r.ok ? 'Đã cài' : 'Cài lỗi' }
+      return { content: json({ ok: r.ok, output: r.out }), summary: r.ok ? 'Đã cài' : /E401|E403|authenticate/i.test(r.out) ? 'Cài lỗi: npm trên máy chưa đăng nhập kho của MoMo' : 'Cài lỗi' }
     }
     if (name === 'webadmin_login') out = await runWebadmin(['login'], 180_000)
-    else out = await runWebadmin(['env', 'set', String(env)])
+    else out = await setWebadminEnv(env as SimState['env'])
     const ok = !out.missing && !/✖|error/i.test(out.stderr)
     return { content: json({ ok, missing: out.missing, output: `${out.stdout}\n${out.stderr}`.trim().slice(-800) }), summary: ok ? 'Xong' : 'Có lỗi' }
   }
@@ -413,7 +426,7 @@ const toolLabel = (name: string, input: Record<string, unknown>): string => {
 // ---------- the chat ----------
 interface GeminiPart { text?: string, thought?: boolean, functionCall?: { name: string, args?: Record<string, unknown>, id?: string }, [k: string]: unknown }
 interface GeminiContent { role: 'user' | 'model', parts: GeminiPart[] }
-interface Chat { simMode: WebadminSim | null, sim: SimState | null, provider: AiProvider, claude: Anthropic.Beta.BetaMessageParam[], gemini: GeminiContent[], minimax: Anthropic.MessageParam[], busy: boolean }
+interface Chat { simMode: WebadminSim | null, sim: SimState | null, provider: AiProvider, claude: Anthropic.Beta.BetaMessageParam[], gemini: GeminiContent[], minimax: Anthropic.MessageParam[], /** Claude Code keeps the history itself; this is its id. */ cliSession: string | null, busy: boolean }
 const chats = new Map<string, Chat>()
 const pending = new Map<string, (allowed: boolean) => void>()
 const MAX_CHATS = 20
@@ -635,22 +648,37 @@ async function geminiTurn(key: string, chat: Chat, text: string, ctx: ToolContex
   }
 }
 
-async function chatTurn(chat: Chat, text: string, shareUserText: boolean, emit: (e: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+async function chatTurn(chat: Chat, text: string, host: string, shareUserText: boolean, emit: (e: ChatEvent) => void, signal: AbortSignal, confirm: ConfirmInTerminal | null): Promise<void> {
   const p = chat.provider
-  const key = await readKey(p)
-  if (!key) return emit({ type: 'error', message: `Chưa kết nối ${PROVIDER_INFO[p].name}: thêm API key trước.` })
-  const ask = (title: string, detail: string) => new Promise<boolean>(resolve => {
-    const id = randomUUID()
+  const key = p === 'claude_code' ? '' : await readKey(p) ?? ''
+  if (p !== 'claude_code' && !key) return emit({ type: 'error', message: `Chưa kết nối ${providerName(p)}: thêm API key trước.` })
+  const askPage = (id: string, title: string, detail: string) => new Promise<boolean>(resolve => {
+    if (signal.aborted) return resolve(false)
     const timer = setTimeout(() => { pending.delete(id); resolve(false) }, 5 * 60_000)
-    const done = (allowed: boolean) => { clearTimeout(timer); pending.delete(id); emit({ type: 'permission_done', id, allowed }); resolve(allowed) }
+    const done = (allowed: boolean) => { clearTimeout(timer); pending.delete(id); resolve(allowed) }
     pending.set(id, done)
     signal.addEventListener('abort', () => done(false), { once: true })
     emit({ type: 'permission', id, title, detail })
   })
+  const ask = async (title: string, detail: string, command: string | null): Promise<boolean> => {
+    const id = randomUUID()
+    const allowed = await askPage(id, title, detail)
+    if (!allowed || !confirm || !command) { emit({ type: 'permission_done', id, allowed }); return allowed }
+    emit({ type: 'permission_terminal', id, command })
+    emit({ type: 'status', text: 'Chờ bạn xác nhận trong Terminal' })
+    const answer = await confirm(command, signal)
+    emit(answer === 'yes' ? { type: 'permission_done', id, allowed: true } : { type: 'permission_done', id, allowed: false, terminal: answer })
+    return answer === 'yes'
+  }
   const ctx: ToolContext = { sim: chat.sim, shareUserText, emit, ask }
   const cost: TurnCost = { usd: 0, tokens: 0 }
   try {
-    if (p === 'claude') await claudeTurn(key, chat, text, ctx, signal, cost)
+    if (p === 'claude_code') {
+      const r = await claudeCodeTurn({ text, system: SYSTEM, host, session: chat.cliSession, emit, signal, callTool: (name, input, id) => callTool(name, input, id, ctx) })
+      chat.cliSession = r.session
+      cost.tokens = r.tokens
+    }
+    else if (p === 'claude') await claudeTurn(key, chat, text, ctx, signal, cost)
     else if (p === 'gemini') await geminiTurn(key, chat, text, ctx, signal, cost)
     else await minimaxTurn(key, chat, text, ctx, signal, cost)
   } finally {
@@ -684,25 +712,58 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
 
 const CHAT_ID_RE = /^[a-zA-Z0-9-]{8,64}$/
 
-async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+const CLAUDE_CODE_ONLY: ProxyError = { status: 403, error: 'not_in_helper', message: 'App Hub Helper chỉ chạy Claude Code của bạn, không dùng API key hay AI khác.' }
+
+export type TerminalAnswer = 'yes' | TerminalRefusal
+/** Shows the command in the helper's terminal and waits for the person there. */
+export type ConfirmInTerminal = (command: string, signal: AbortSignal) => Promise<TerminalAnswer>
+const noTerminal: ConfirmInTerminal = () => Promise.resolve('unavailable')
+
+/** Where App Hub Helper keeps the Claude Code conversation of each chat between runs. */
+export interface Conversations { get(chatId: string): string | null, set(chatId: string, session: string | null): void }
+
+export interface HelperMode { pages: ReadonlySet<string>, conversations?: Conversations, confirm?: ConfirmInTerminal }
+
+/** Chats being answered now. */
+let answering = 0
+
+/**
+ * One request under AI_PROXY_PATH (already cut from the URL).
+ * helper: called by App Hub Helper, for these pages only and with Claude Code as the only AI. It has checked the pairing.
+ */
+export async function handleAi(request: IncomingMessage, response: ServerResponse, helper?: HelperMode): Promise<void> {
   const method = request.method ?? ''
-  const blocked = checkAiRequest(method, request.headers)
-  if (blocked) return sendError(response, blocked)
   const route = new URL(request.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/'
 
+  // Claude Code calls this one itself, never a page: no Origin, and its own pass instead of the pairing
+  const mcp = route === MCP_ROUTE
+  if (mcp && request.headers.origin !== undefined) return sendError(response, { status: 403, error: 'origin_not_allowed', message: 'Trang web không gọi được đường dẫn này.' })
+  const blocked = checkAiRequest(method, request.headers, mcp ? undefined : helper?.pages)
+  if (blocked) return sendError(response, blocked)
+
+  if (mcp) return handleMcp(request, response, method === 'POST' ? await readBody(request) : null, TOOLS)
   if (route === '/status' && method === 'GET') {
     const providers: Record<string, unknown> = {}
+    const claudeCode = await claudeCodeStatus()
     for (const p of AI_PROVIDERS) {
+      // The helper does not say which keys are on this machine
+      if (helper && p !== 'claude_code') continue
+      if (p === 'claude_code') {
+        const usage = await readUsage(p)
+        providers[p] = { connected: claudeCode.installed && claudeCode.loggedIn, keyTail: '', model: claudeCodeModel(), todayTurns: usage.turns, todayUsd: 0, todayTokens: usage.tokens }
+        continue
+      }
       const key = await readKey(p)
       const usage = await readUsage(p)
       const model = p === 'claude' ? AI_MODEL : p === 'gemini' ? (key ? await currentGeminiModel(key) : GEMINI_FALLBACK_MODEL) : (key ? await currentMinimaxModel(key) : MINIMAX_FALLBACK_MODEL)
       providers[p] = { connected: !!key, keyTail: key ? keyTail(key) : '', model, todayTurns: usage.turns, todayUsd: usage.usd, todayTokens: usage.tokens }
     }
-    return send(response, 200, { success: true, providers })
+    return send(response, 200, { success: true, providers, claudeCode })
   }
+  if (helper && route === '/key') return sendError(response, CLAUDE_CODE_ONLY)
   if (route === '/key' && method === 'POST') {
     const body = await readBody(request)
-    const p = isAiProvider(body?.provider) ? body.provider : 'claude'
+    const p = isKeyProvider(body?.provider) ? body.provider : 'claude'
     const key = parseProviderKey(p, body?.key)
     if (!key) return sendError(response, { status: 400, error: 'key_invalid', message: p === 'claude' ? 'Key không đúng dạng (sk-ant-…). Key admin không dùng được.' : `Key không đúng dạng key ${PROVIDER_INFO[p].keysSite}.` })
     if (p === 'claude') {
@@ -747,7 +808,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   }
   if (route === '/key' && method === 'DELETE') {
     const q = new URL(request.url ?? '/', 'http://localhost').searchParams.get('provider')
-    await deleteKey(isAiProvider(q) ? q : 'claude')
+    await deleteKey(isKeyProvider(q) ? q : 'claude')
     return send(response, 200, { success: true })
   }
   if (route === '/permission' && method === 'POST') {
@@ -759,36 +820,49 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   }
   if (route === '/reset' && method === 'POST') {
     const body = await readBody(request)
-    if (typeof body?.chatId === 'string') chats.delete(body.chatId)
+    if (typeof body?.chatId === 'string') {
+      chats.delete(body.chatId)
+      helper?.conversations?.set(body.chatId, null)
+    }
     return send(response, 200, { success: true })
   }
   if (route === '/chat' && method === 'POST') {
     const body = await readBody(request)
+    if (helper && body?.provider !== 'claude_code') return sendError(response, CLAUDE_CODE_ONLY)
     const chatId = typeof body?.chatId === 'string' && CHAT_ID_RE.test(body.chatId) ? body.chatId : ''
     const asked = typeof body?.text === 'string' ? body.text.trim().slice(0, 4000) : ''
     // Where the person is in App Hub: a short label only, so it cannot carry anything else to the AI
     const page = typeof body?.page === 'string' ? body.page.replace(/[^\p{L}\p{N} ·/-]/gu, '').trim().slice(0, 80) : ''
-    const text = asked && page ? `[Đang xem trang: ${page}]\n${asked}` : asked
+    // Always a first line of ours: a question that starts with "/" must not be read as a Claude Code command
+    const text = asked && `[Đang xem trang: ${page || 'không rõ'}]\n${asked}`
     if (!chatId || !text) return sendError(response, { status: 400, error: 'bad_request', message: 'Thiếu nội dung tin nhắn.' })
-    if (!chats.has(chatId) && chats.size >= MAX_CHATS) chats.delete(chats.keys().next().value as string)
+    if (helper && answering >= MAX_HELPER_CHATS && !chats.get(chatId)?.busy) return sendError(response, { status: 429, error: 'too_many_chats', message: `Claude Code đang trả lời ${MAX_HELPER_CHATS} cuộc trò chuyện cùng lúc. Đợi một cuộc xong rồi hỏi tiếp.` })
+    if (!chats.has(chatId) && chats.size >= MAX_CHATS) {
+      const idle = [...chats].find(([, c]) => !c.busy)
+      if (idle) chats.delete(idle[0])
+    }
     const provider = isAiProvider(body?.provider) ? body.provider : 'claude'
-    const chat: Chat = chats.get(chatId) ?? { simMode: null, sim: null, provider, claude: [], gemini: [], minimax: [], busy: false }
+    const chat: Chat = chats.get(chatId) ?? { simMode: null, sim: null, provider, claude: [], gemini: [], minimax: [], cliSession: helper?.conversations?.get(chatId) ?? null, busy: false }
     chats.set(chatId, chat)
     // Switching AI mid-chat starts a fresh history for the new one
-    if (chat.provider !== provider && !chat.busy) Object.assign(chat, { provider, claude: [], gemini: [], minimax: [] })
+    if (chat.provider !== provider && !chat.busy) Object.assign(chat, { provider, claude: [], gemini: [], minimax: [], cliSession: null })
     // Debug mode: a new or changed mode starts the pretend Webadmin from its first state
     const simMode = isWebadminSim(body?.simulate) ? body.simulate : null
     if (simMode !== chat.simMode && !chat.busy) Object.assign(chat, { simMode, sim: simMode ? simStart(simMode) : null })
     if (chat.busy) return sendError(response, { status: 409, error: 'busy', message: 'AI đang trả lời tin trước, đợi xong rồi hỏi tiếp.' })
     chat.busy = true
+    answering++
     response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Content-Type-Options': 'nosniff' })
     const abort = new AbortController()
     response.on('close', () => abort.abort())
     const emit = (e: ChatEvent) => { if (!response.writableEnded) response.write(`data: ${JSON.stringify(e)}\n\n`) }
     try {
-      await chatTurn(chat, text, body?.shareUserText === true, emit, abort.signal)
+      await chatTurn(chat, text, request.headers.host ?? '', body?.shareUserText === true, emit, abort.signal, helper ? helper.confirm ?? noTerminal : null)
     } finally {
+      // Not when "Cuộc mới" was pressed meanwhile
+      if (chats.get(chatId) === chat) helper?.conversations?.set(chatId, chat.cliSession)
       chat.busy = false
+      answering--
       response.end()
     }
     return
@@ -799,7 +873,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 export function aiProxy(): Plugin {
   const attach = (middlewares: { use: (path: string, fn: (req: IncomingMessage, res: ServerResponse) => void) => unknown }): void => {
     middlewares.use(AI_PROXY_PATH, (req, res) => {
-      handle(req, res).catch(() => { if (!res.headersSent) sendError(res, { status: 500, error: 'proxy_error', message: 'Lỗi proxy AI.' }); else res.end() })
+      handleAi(req, res).catch(() => { if (!res.headersSent) sendError(res, { status: 500, error: 'proxy_error', message: 'Lỗi proxy AI.' }); else res.end() })
     })
   }
   return {

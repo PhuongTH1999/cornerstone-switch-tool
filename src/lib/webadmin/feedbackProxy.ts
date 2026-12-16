@@ -48,17 +48,22 @@ export function isLocalHost(hostHeader: string): boolean {
   return LOCAL_HOSTS.has(host) || host.endsWith('.localhost')
 }
 
-/** Host must be local (blocks DNS rebinding), the App Hub header must be there, and an Origin, if any, must be local too. */
-export function checkLocalRequest(method: string, headers: HeaderBag): ProxyError | null {
+/**
+ * Is this page allowed to call? On yarn dev: no Origin, or one on this machine.
+ * App Hub Helper passes its own list instead: then the Origin must be one of them, letter for letter.
+ */
+export function originAllowed(origin: string, pages?: ReadonlySet<string>): boolean {
+  if (pages) return pages.has(origin)
+  if (!origin) return true
+  try { return isLocalHost(new URL(origin).host) } catch { return false }
+}
+
+/** Host must be local (blocks DNS rebinding), the App Hub header must be there, and the page must be allowed (originAllowed). */
+export function checkLocalRequest(method: string, headers: HeaderBag, pages?: ReadonlySet<string>): ProxyError | null {
   if (method !== 'GET') return { status: 405, error: 'method_not_allowed', message: 'Chỉ nhận GET.' }
   if (!isLocalHost(headerValue(headers, 'host'))) return { status: 403, error: 'not_local', message: 'Proxy Webadmin chỉ chạy trên máy của bạn (localhost).' }
   if (headerValue(headers, PROXY_HEADER) !== '1') return { status: 403, error: 'missing_header', message: 'Thiếu header của App Hub.' }
-  const origin = headerValue(headers, 'origin')
-  if (origin) {
-    let host = ''
-    try { host = new URL(origin).host } catch { /* invalid origin */ }
-    if (!host || !isLocalHost(host)) return { status: 403, error: 'origin_not_allowed', message: 'Chỉ trang App Hub chạy trên máy này được gọi.' }
-  }
+  if (!originAllowed(headerValue(headers, 'origin'), pages)) return { status: 403, error: 'origin_not_allowed', message: 'Chỉ trang App Hub chạy trên máy này được gọi.' }
   return null
 }
 

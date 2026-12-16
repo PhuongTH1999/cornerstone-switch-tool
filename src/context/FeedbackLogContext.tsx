@@ -17,6 +17,8 @@ export interface LoadedLog {
   images?: string[]
   /** The feedback as Webadmin stores it: what the user wrote even when the log has no report line */
   detail?: FeedbackDetail
+  /** Values App Hub Helper masked before the text got here; the parser cannot count those */
+  maskedBefore?: number
   parsed: ParsedLog
   overview: LogOverview
   cns: CnsReport
@@ -28,7 +30,7 @@ interface FeedbackLogState {
   error: string
   load: (file: File) => Promise<void>
   /** Loads log text fetched elsewhere (Webadmin). Throws on an empty or unreadable log. */
-  loadText: (text: string, fileName: string, origin: string, detail?: FeedbackDetail) => Promise<void>
+  loadText: (text: string, fileName: string, origin: string, detail?: FeedbackDetail, maskedBefore?: number) => Promise<void>
   clear: () => void
 }
 
@@ -69,11 +71,11 @@ export function FeedbackLogProvider({ children, initial = null }: { children?: R
     }
   }, [])
 
-  const loadText = useCallback(async (text: string, fileName: string, origin: string, detail?: FeedbackDetail) => {
+  const loadText = useCallback(async (text: string, fileName: string, origin: string, detail?: FeedbackDetail, maskedBefore?: number) => {
     setError('')
     // Let the caller's loading state paint before the synchronous parse
     await new Promise(resolve => setTimeout(resolve, 0))
-    setLog({ ...analyzeText(text, fileName, new TextEncoder().encode(text).length), origin, images: detail?.images ?? [], detail })
+    setLog({ ...analyzeText(text, fileName, new TextEncoder().encode(text).length), origin, images: detail?.images ?? [], detail, maskedBefore })
   }, [])
 
   const clear = useCallback(() => { setLog(null); setError('') }, [])

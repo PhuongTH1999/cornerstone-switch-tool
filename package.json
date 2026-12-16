@@ -13,6 +13,7 @@
     "start": "python3 -m http.server 8085",
     "tunnel": "ssh -o StrictHostKeyChecking=no -R 80:localhost:8085 serveo.net",
     "deploy": "npx vercel --prod",
+    "helper:build": "node packages/app-hub-helper/build.mjs",
     "sync:native-widget": "tsx scripts/sync-native-widget.ts",
     "test": "tsx --test tests/*.test.ts tests/sdui-preview/*.test.ts"
   },
